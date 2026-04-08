@@ -139,7 +139,7 @@ function DraggableWidget({
 
   return (
     <Card
-      className="absolute flex flex-col overflow-hidden shadow-lg"
+      className="absolute flex flex-col overflow-hidden shadow-lg rounded-xl border-0"
       style={{
         left: position.x,
         top: position.y,
@@ -148,16 +148,20 @@ function DraggableWidget({
         zIndex: position.zIndex,
         cursor: isDragging ? 'grabbing' : 'default',
         userSelect: isDragging || isResizing ? 'none' : 'auto',
+        background: 'var(--card)',
+        boxShadow: isDragging 
+          ? '0 25px 50px -12px rgba(0, 0, 0, 0.25)' 
+          : '0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03)',
       }}
     >
-      {/* 可拖拽的标题栏 */}
+      {/* 可拖拽的标题栏 - 温暖工作室风格 */}
       <div
-        className="flex items-center gap-2 px-3 py-2 bg-muted/50 cursor-grab active:cursor-grabbing border-b"
+        className="flex items-center gap-2 px-4 py-3 cursor-grab active:cursor-grabbing border-b bg-muted/30"
         onMouseDown={handleDragStart}
       >
-        <GripVertical className="w-4 h-4 text-muted-foreground" />
+        <GripVertical className="w-4 h-4 text-muted-foreground/50" />
         <span className="text-base">{info?.icon}</span>
-        <CardTitle className="text-sm font-medium flex-1">
+        <CardTitle className="text-sm font-semibold flex-1 text-foreground">
           {info?.title}
         </CardTitle>
       </div>
@@ -169,11 +173,11 @@ function DraggableWidget({
       
       {/* 调整大小手柄 */}
       <div
-        className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
+        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize p-0.5 hover:bg-muted/50 rounded-tl-sm transition-colors"
         onMouseDown={handleResizeStart}
       >
         <svg
-          className="w-4 h-4 text-muted-foreground"
+          className="w-3 h-3 text-muted-foreground/40"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -331,12 +335,12 @@ export function DashboardContent() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* 顶部工具栏 */}
-      <header className="sticky top-0 z-50 border-b bg-gradient-to-r from-background via-background to-muted/20">
-        <div className="container flex h-14 items-center justify-between px-6">
+      {/* 顶部工具栏 - 温暖工作室风格 */}
+      <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur-md">
+        <div className="container flex h-16 items-center justify-between px-6">
           {/* 左侧 Logo 和标题 */}
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground font-bold text-sm">
+            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-studio-amber to-studio-warm text-white font-bold text-lg shadow-md">
               O
             </div>
             <div className="flex flex-col">
@@ -346,16 +350,16 @@ export function DashboardContent() {
           </div>
           
           {/* 中间日期 */}
-          <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full bg-muted/50 text-sm text-muted-foreground">
             <Calendar className="w-4 h-4" />
             <span>{dateStr}</span>
           </div>
           
           {/* 右侧操作 */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <a
               href="/admin"
-              className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-3 py-1.5 rounded-md hover:bg-muted transition-colors"
+              className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
               管理后台

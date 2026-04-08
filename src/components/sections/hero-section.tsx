@@ -2,7 +2,7 @@
 
 import { useLanguage } from '@/hooks/use-language';
 import { Button } from '@/components/ui/button';
-import { ArrowDown, Terminal, Code2, Sparkles } from 'lucide-react';
+import { ArrowDown, Terminal, Sparkles } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
 // 预定义粒子位置
@@ -18,10 +18,10 @@ const particlePositions = [
 
 // 代码行装饰
 const codeLines = [
-  'const developer = { name: "OPC", passion: "code" };',
-  'function createAmazing(product) { return innovation; }',
-  'while(dreaming) { code(); iterate(); }',
-  'export default async function buildFuture() {}',
+  '"专注"是独立开发者最好的朋友',
+  '小步快跑，快速迭代产品',
+  '把创意变成用户喜欢的产品',
+  '享受代码，享受创造',
 ];
 
 // 数据库配置类型
@@ -69,18 +69,16 @@ export function HeroSection() {
   const heroDescription = dbConfig?.description || t.hero.description;
 
   return (
-    <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-gradient-to-b from-secondary/30 via-background to-background">
-      {/* 网格背景 */}
-      <div className="absolute inset-0 grid-bg-light opacity-60" />
-      
-      {/* 渐变光晕 - 更明亮 */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/15 rounded-full blur-[120px]" />
-        <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent/10 rounded-full blur-[100px]" />
-        <div className="absolute top-1/2 right-1/3 w-[300px] h-[300px] bg-primary/10 rounded-full blur-[80px]" />
+    <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-gradient-to-b from-secondary/40 via-background to-background">
+      {/* 温暖工作室背景 */}
+      <div className="absolute inset-0">
+        {/* 柔和的光晕 */}
+        <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-studio-amber/10 rounded-full blur-[150px] animate-warm-glow" />
+        <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-studio-warm/15 rounded-full blur-[120px] animate-warm-glow" style={{ animationDelay: '1s' }} />
+        <div className="absolute top-1/2 right-1/3 w-[400px] h-[400px] bg-studio-cream/20 rounded-full blur-[100px] animate-warm-glow" style={{ animationDelay: '2s' }} />
       </div>
-
-      {/* 浮动粒子 - 仅在客户端渲染 */}
+      
+      {/* 浮动粒子 - 温暖色系 */}
       {mounted && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           {particlePositions.map((particle, i) => (
@@ -92,7 +90,7 @@ export function HeroSection() {
                 top: `${particle.top}%`,
                 animationDelay: `${particle.delay}s`,
                 animationDuration: `${particle.duration}s`,
-                background: `linear-gradient(135deg, ${i % 2 === 0 ? 'oklch(0.60 0.18 195 / 0.5)' : 'oklch(0.55 0.18 250 / 0.5)'} , ${i % 2 === 0 ? 'oklch(0.55 0.18 250 / 0.3)' : 'oklch(0.60 0.18 195 / 0.3)'})`,
+                background: `linear-gradient(135deg, ${i % 2 === 0 ? 'oklch(0.70 0.15 55 / 0.4)' : 'oklch(0.65 0.08 70 / 0.4)'} , ${i % 2 === 0 ? 'oklch(0.65 0.08 70 / 0.25)' : 'oklch(0.70 0.15 55 / 0.25)'})`,
               }}
             />
           ))}
@@ -100,20 +98,20 @@ export function HeroSection() {
       )}
 
       {/* 顶部装饰线 */}
-      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent" />
+      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-studio-amber/40 to-transparent" />
 
       {/* 主内容 */}
       <div className="relative z-10 text-center px-4 max-w-4xl mx-auto">
         {/* 标签 */}
-        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-card border border-primary/20 shadow-sm mb-8 animate-fade-in-up">
-          <Sparkles className="w-4 h-4 text-primary" />
+        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-card border border-studio-amber/20 shadow-sm mb-8 animate-fade-in-up">
+          <Sparkles className="w-4 h-4 text-studio-amber" />
           <span className="text-sm font-medium text-foreground/80">{heroSubtitle}</span>
         </div>
 
         {/* 主标题 */}
         <h1 className="text-5xl md:text-7xl font-bold mb-4 animate-fade-in-up delay-100">
           <span className="text-foreground/60">{t.hero.greeting}</span>
-          <span className="gradient-text-tech"> {heroName}</span>
+          <span className="gradient-text-warm"> {heroName}</span>
         </h1>
 
         {/* 副标题 */}
@@ -121,13 +119,13 @@ export function HeroSection() {
           {heroTitle}
         </h2>
 
-        {/* 代码行装饰 */}
+        {/* 代码行装饰 - 温暖风格 */}
         <div className="flex items-center justify-center gap-2 mb-6 animate-fade-in-up delay-300">
-          <Terminal className="w-4 h-4 text-primary" />
-          <code className="text-sm md:text-base font-mono text-muted-foreground bg-secondary/50 px-3 py-1 rounded">
+          <Terminal className="w-4 h-4 text-studio-amber" />
+          <code className="text-sm md:text-base font-mono text-muted-foreground bg-secondary/50 px-3 py-1.5 rounded-lg">
             {codeLines[currentCodeLine]}
           </code>
-          <span className="w-2 h-5 bg-primary/80 animate-[blink_1s_ease-in-out_infinite]" />
+          <span className="w-2 h-5 bg-studio-amber/80 animate-[blink_1s_ease-in-out_infinite]" />
         </div>
 
         {/* 描述 */}
@@ -135,32 +133,32 @@ export function HeroSection() {
           {heroDescription}
         </p>
 
-        {/* 技能标签 */}
+        {/* 技能标签 - 温暖风格 */}
         <div className="flex flex-wrap justify-center gap-2 mb-10 animate-fade-in-up delay-500">
           {['小程序开发', '独立开发者', '前端工程'].map((tag, i) => (
-            <span key={i} className="tag-tech">
+            <span key={i} className="tag-warm">
               {tag}
             </span>
           ))}
         </div>
 
-        {/* CTA 按钮 */}
+        {/* CTA 按钮 - 温暖风格 */}
         <div className="flex flex-col sm:flex-row gap-4 justify-center items-center animate-fade-in-up delay-600">
           <Button
             size="lg"
-            className="bg-primary hover:bg-primary/90 text-white px-8 py-6 text-lg rounded-xl font-medium animate-pulse-soft transition-all duration-300 hover:scale-105 shadow-lg shadow-primary/20"
+            className="bg-gradient-to-r from-studio-amber to-studio-warm hover:opacity-90 text-white px-8 py-6 text-lg rounded-xl font-medium animate-pulse-soft transition-all duration-300 hover:scale-105 shadow-lg shadow-studio-amber/25"
             onClick={() => {
               document.getElementById('projects')?.scrollIntoView({ behavior: 'smooth' });
             }}
           >
-            <Code2 className="w-5 h-5 mr-2" />
+            <Sparkles className="w-5 h-5 mr-2" />
             {t.hero.cta}
           </Button>
         </div>
 
         {/* 滚动提示 */}
         <div className="absolute bottom-8 left-1/2 -translate-x-1/2 animate-bounce">
-          <ArrowDown className="w-5 h-5 text-primary/50" />
+          <ArrowDown className="w-5 h-5 text-studio-amber/50" />
         </div>
       </div>
 

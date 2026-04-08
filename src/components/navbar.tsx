@@ -44,7 +44,7 @@ export function Navbar() {
     <nav
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         isScrolled
-          ? 'bg-background/80 backdrop-blur-lg border-b border-border/50 shadow-sm'
+          ? 'bg-background/95 backdrop-blur-md border-b shadow-sm'
           : 'bg-transparent'
       }`}
     >
@@ -53,26 +53,28 @@ export function Navbar() {
           {/* Logo */}
           <button
             onClick={() => scrollToSection('#')}
-            className="flex items-center gap-2 text-xl font-bold text-primary hover:opacity-80 transition-opacity"
+            className="flex items-center gap-2 text-xl font-bold hover:opacity-80 transition-opacity"
           >
-            <Code2 className="w-6 h-6" />
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-studio-amber to-studio-warm text-white font-bold text-sm">
+              O
+            </div>
             <span className="font-bold">OPC</span>
           </button>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-4">
+          <div className="hidden md:flex items-center gap-1">
             {navItems.map((item) => (
               <button
                 key={item.href}
                 onClick={() => scrollToSection(item.href)}
-                className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
+                className="text-sm font-medium text-muted-foreground hover:text-foreground px-3 py-2 rounded-lg hover:bg-muted/50 transition-colors"
               >
                 {item.label}
               </button>
             ))}
-            <div className="w-px h-4 bg-border" />
+            <div className="w-px h-5 bg-border mx-2" />
             <Link href="/admin">
-              <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-primary">
+              <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50">
                 <Settings className="w-4 h-4" />
                 <span className="text-xs">管理</span>
               </Button>
@@ -81,9 +83,9 @@ export function Navbar() {
           </div>
 
           {/* Mobile Menu Button */}
-          <div className="flex items-center gap-2 md:hidden">
+          <div className="flex items-center gap-1 md:hidden">
             <Link href="/admin">
-              <Button variant="ghost" size="sm" className="p-2 text-primary">
+              <Button variant="ghost" size="sm" className="p-2">
                 <Settings className="w-4 h-4" />
               </Button>
             </Link>
@@ -92,7 +94,7 @@ export function Navbar() {
               variant="ghost"
               size="sm"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="p-2 text-primary"
+              className="p-2"
             >
               {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </Button>
