@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Sparkles, Brain, ChevronRight, ChevronDown, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/hooks/use-auth';
 
 interface MindMapNode {
   id: string;
@@ -32,16 +31,17 @@ const priorityColors: Record<number, string> = {
 };
 
 export function MindMap() {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [mindMap, setMindMap] = useState<MindMapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const { isAuthenticated } = useAuth();
   const lastTasksRef = useRef<string>('');
 
   // 加载思维导图数据
-  const loadMindMap = useCallback(async () => {
+  const loadMindMap = useCallback(async (force: boolean = false) => {
+    if (!force && generating) return;
+    
     setLoading(true);
     setError(null);
     try {
@@ -78,7 +78,7 @@ export function MindMap() {
       
       // 检查任务是否有变化
       const tasksKey = allTasks.map(t => t.id).sort().join(',');
-      if (tasksKey === lastTasksRef.current && mindMap) {
+      if (!force && tasksKey === lastTasksRef.current && mindMap) {
         setLoading(false);
         return;
       }
@@ -114,21 +114,20 @@ export function MindMap() {
     } finally {
       setLoading(false);
     }
-  }, [mindMap]);
+  }, [generating]);
 
   // 初始加载
   useEffect(() => {
-    loadMindMap();
+    loadMindMap(true);
   }, []);
 
   // 监听今日目标变化，自动刷新思维导图
   useEffect(() => {
     const handleTodoChange = () => {
-      loadMindMap();
+      loadMindMap(true);
     };
     
     window.addEventListener('plan-data-changed', handleTodoChange);
-    // 也可以监听自定义的待办变化事件
     window.addEventListener('todo-updated', handleTodoChange);
     
     return () => {
@@ -139,8 +138,9 @@ export function MindMap() {
 
   // 重新生成
   const regenerate = async () => {
+    if (generating) return;
     setGenerating(true);
-    await loadMindMap();
+    await loadMindMap(true);
     setGenerating(false);
   };
 
@@ -214,7 +214,7 @@ export function MindMap() {
         <Button 
           size="sm" 
           variant="outline" 
-          onClick={regenerate}
+          onClick={() => loadMindMap(true)}
           disabled={generating}
           className="gap-2"
         >
@@ -234,7 +234,7 @@ export function MindMap() {
         </p>
         <Button 
           size="sm" 
-          onClick={regenerate}
+          onClick={() => loadMindMap(true)}
           disabled={generating}
           className="gap-2"
         >
