@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Plus, Trash2, Flag, Loader2, Target, ChevronDown, ChevronUp, ChevronRight, Clock, Calendar } from 'lucide-react';
+import { Plus, Trash2, Flag, Loader2, Target, ChevronDown, ChevronUp, ChevronRight, Clock, Calendar, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -338,7 +338,7 @@ export function TodayGoals() {
 
           {/* 历史记录区域 */}
           {showHistory && (
-            <HistorySection />
+            <HistorySection onRestore={loadData} />
           )}
 
           {/* 添加新目标 */}
@@ -401,10 +401,12 @@ export function TodayGoals() {
 }
 
 // 历史记录子组件
-function HistorySection() {
+function HistorySection({ onRestore }: { onRestore: () => void }) {
+  const { isAuthenticated, requireAuth } = useAuth();
   const [history, setHistory] = useState<{ date: string; todos: Todo[] }[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [restoring, setRestoring] = useState<number | null>(null);
 
   useEffect(() => {
     const loadHistory = async () => {
@@ -459,6 +461,35 @@ function HistorySection() {
     
     loadHistory();
   }, []);
+
+  // 还原任务到今天
+  const restoreTodo = async (todo: Todo) => {
+    if (!isAuthenticated) {
+      requireAuth(() => {});
+      return;
+    }
+    
+    setRestoring(todo.id);
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      await fetch('/api/todos', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: todo.id,
+          due_date: today,
+          completed: false, // 还原到今天，标记为未完成
+        }),
+      });
+      
+      // 通知父组件刷新
+      onRestore();
+    } catch (e) {
+      console.error('Failed to restore todo:', e);
+    } finally {
+      setRestoring(null);
+    }
+  };
 
   const toggleExpand = (date: string) => {
     const newExpanded = new Set(expanded);
@@ -517,14 +548,24 @@ function HistorySection() {
                 {todos.map((todo) => (
                   <div
                     key={todo.id}
-                    className="flex items-center gap-2 p-1.5 rounded bg-muted/30"
+                    className="group flex items-center gap-2 p-1.5 rounded bg-muted/30 hover:bg-muted/50 transition-colors"
                   >
                     <div className="w-2 h-2 rounded-full bg-green-500 flex-shrink-0" />
                     <span className="flex-1 text-xs line-through text-muted-foreground truncate">
                       {todo.content}
                     </span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity"
+                      onClick={() => restoreTodo(todo)}
+                      disabled={restoring === todo.id}
+                      title="还原到今天"
+                    >
+                      <RotateCcw className={cn("w-3 h-3 text-muted-foreground hover:text-primary", restoring === todo.id && "animate-spin")} />
+                    </Button>
                     {todo.completed_at && (
-                      <span className="text-xs text-muted-foreground/60">
+                      <span className="text-xs text-muted-foreground/60 flex-shrink-0">
                         {new Date(todo.completed_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     )}
