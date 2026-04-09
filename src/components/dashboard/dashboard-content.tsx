@@ -338,11 +338,19 @@ export function DashboardContent() {
       {/* 顶部工具栏 - 温暖工作室风格 */}
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur-md">
         <div className="container flex h-16 items-center justify-between px-6">
-          {/* 左侧 Logo 和标题 */}
+          {/* 左侧 Logo、头像和标题 */}
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-studio-amber to-studio-warm text-white font-bold text-lg shadow-md">
-              O
+            {/* 默认头像 */}
+            <div className="relative">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-studio-amber/20 to-studio-warm/20 border-2 border-studio-amber/30 flex items-center justify-center overflow-hidden">
+                <svg className="w-6 h-6 text-studio-amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              </div>
+              <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border-2 border-background"></div>
             </div>
+            
             <div className="flex flex-col">
               <span className="text-lg font-semibold tracking-tight">OPC 工作台</span>
               <span className="text-xs text-muted-foreground -mt-0.5">{greeting}，欢迎回来</span>
@@ -350,13 +358,13 @@ export function DashboardContent() {
           </div>
           
           {/* 中间日期 */}
-          <div className="hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full bg-muted/50 text-sm text-muted-foreground">
+          <div className="hidden lg:flex items-center gap-2 px-4 py-1.5 rounded-full bg-muted/50 text-sm text-muted-foreground">
             <Calendar className="w-4 h-4" />
             <span>{dateStr}</span>
           </div>
           
           {/* 右侧操作 */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             <a
               href="/admin"
               className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
