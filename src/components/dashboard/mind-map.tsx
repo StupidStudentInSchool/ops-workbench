@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Sparkles, Brain, ChevronRight, ChevronDown, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -11,7 +11,7 @@ interface MindMapNode {
   content: string;
   priority?: number;
   children?: MindMapNode[];
-  related?: string[]; // 相关任务ID
+  related?: string[];
 }
 
 interface MindMapData {
@@ -38,19 +38,23 @@ export function MindMap() {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const { isAuthenticated } = useAuth();
+  const lastTasksRef = useRef<string>('');
 
-  // 加载已有的思维导图数据
+  // 加载思维导图数据
   const loadMindMap = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/todos');
-      const todosJson = await res.json();
-      
-      const plansRes = await fetch('/api/plans');
-      const plansJson = await plansRes.json();
-      
       const today = new Date().toISOString().split('T')[0];
+      
+      // 并行获取待办和计划
+      const [todosRes, plansRes] = await Promise.all([
+        fetch('/api/todos'),
+        fetch('/api/plans'),
+      ]);
+      
+      const todosJson = await todosRes.json();
+      const plansJson = await plansRes.json();
       
       // 获取今日待办
       const todos = (todosJson.data || [])
@@ -58,7 +62,7 @@ export function MindMap() {
         .map((t: any) => ({
           id: `todo-${t.id}`,
           content: t.content,
-          priority: t.priority,
+          priority: t.priority ?? 0,
         }));
       
       // 获取今日计划目标
@@ -71,6 +75,14 @@ export function MindMap() {
         }));
       
       const allTasks = [...plans, ...todos];
+      
+      // 检查任务是否有变化
+      const tasksKey = allTasks.map(t => t.id).sort().join(',');
+      if (tasksKey === lastTasksRef.current && mindMap) {
+        setLoading(false);
+        return;
+      }
+      lastTasksRef.current = tasksKey;
       
       if (allTasks.length < 2) {
         setError('请先添加至少2个任务，我会帮你分析它们之间的关联');
@@ -102,18 +114,31 @@ export function MindMap() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [mindMap]);
 
   // 初始加载
   useEffect(() => {
-    if (isAuthenticated) {
+    loadMindMap();
+  }, []);
+
+  // 监听今日目标变化，自动刷新思维导图
+  useEffect(() => {
+    const handleTodoChange = () => {
       loadMindMap();
-    }
-  }, [isAuthenticated, loadMindMap]);
+    };
+    
+    window.addEventListener('plan-data-changed', handleTodoChange);
+    // 也可以监听自定义的待办变化事件
+    window.addEventListener('todo-updated', handleTodoChange);
+    
+    return () => {
+      window.removeEventListener('plan-data-changed', handleTodoChange);
+      window.removeEventListener('todo-updated', handleTodoChange);
+    };
+  }, [loadMindMap]);
 
   // 重新生成
   const regenerate = async () => {
-    if (!isAuthenticated) return;
     setGenerating(true);
     await loadMindMap();
     setGenerating(false);
@@ -172,16 +197,6 @@ export function MindMap() {
     );
   };
 
-  if (!isAuthenticated) {
-    return (
-      <div className="h-full flex items-center justify-center p-4">
-        <p className="text-sm text-muted-foreground text-center">
-          请登录后查看任务思维导图
-        </p>
-      </div>
-    );
-  }
-
   if (loading) {
     return (
       <div className="h-full flex items-center justify-center">
@@ -199,8 +214,9 @@ export function MindMap() {
         <Button 
           size="sm" 
           variant="outline" 
-          onClick={loadMindMap}
+          onClick={regenerate}
           disabled={generating}
+          className="gap-2"
         >
           {generating && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
           重新生成
@@ -218,7 +234,7 @@ export function MindMap() {
         </p>
         <Button 
           size="sm" 
-          onClick={loadMindMap}
+          onClick={regenerate}
           disabled={generating}
           className="gap-2"
         >
