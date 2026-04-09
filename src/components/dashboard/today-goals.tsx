@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Plus, Trash2, Flag, Loader2, Target } from 'lucide-react';
+import { Plus, Trash2, Flag, Loader2, Target, ChevronDown, ChevronUp, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -18,6 +18,7 @@ interface Todo {
   completed: boolean;
   due_date: string | null;
   source?: string; // 'todo' | 'plan'
+  completed_at?: string | null; // 完成时间
 }
 
 interface Plan {
@@ -44,11 +45,13 @@ const levelIcon: Record<string, string> = {
 
 export function TodayGoals() {
   const [todos, setTodos] = useState<Todo[]>([]);
+  const [completedTodos, setCompletedTodos] = useState<Todo[]>([]);
   const [planGoals, setPlanGoals] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [newTodo, setNewTodo] = useState('');
   const [adding, setAdding] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const { isAuthenticated, requireAuth } = useAuth();
 
   const loadData = useCallback(async () => {
@@ -56,20 +59,31 @@ export function TodayGoals() {
       const today = new Date().toISOString().split('T')[0];
       
       // 并行加载 todos 和 plans
-      // todos: 获取所有未完成的待办（保留之前的未完成任务）
+      // todos: 获取今日未完成的待办
       // plans: 获取今日目标的计划
-      const [todosRes, plansRes] = await Promise.all([
+      const [todosRes, plansRes, allTodosRes] = await Promise.all([
         fetch('/api/todos?completed=false'),
         fetch('/api/plans'),
+        fetch('/api/todos'), // 获取所有待办用于历史记录
       ]);
       
       const todosJson = await todosRes.json();
       const plansJson = await plansRes.json();
+      const allTodosJson = await allTodosRes.json();
       
       // 只显示未完成的待办
       const todosData = (todosJson.data || [])
         .filter((t: Todo) => !t.completed)
         .map((t: Todo) => ({ ...t, source: 'todo' }));
+      
+      // 获取今日已完成且有完成时间的待办（历史记录）
+      const completedData = (allTodosJson.data || [])
+        .filter((t: Todo) => t.completed && t.due_date === today && t.completed_at)
+        .map((t: Todo) => ({ ...t, source: 'todo' }))
+        .sort((a: Todo, b: Todo) => {
+          // 按完成时间倒序，最新完成的在最前面
+          return new Date(b.completed_at!).getTime() - new Date(a.completed_at!).getTime();
+        });
       
       // 过滤今日目标的计划（只显示未完成的）
       const goalsData = (plansJson.data || []).filter(
@@ -77,6 +91,7 @@ export function TodayGoals() {
       );
       
       setTodos(todosData);
+      setCompletedTodos(completedData);
       setPlanGoals(goalsData);
     } catch (e) {
       console.error('Failed to load data:', e);
@@ -134,19 +149,23 @@ export function TodayGoals() {
     }
   };
 
-  const toggleTodo = async (id: number, completed: boolean) => {
+  const toggleTodo = async (todo: Todo) => {
     if (!isAuthenticated) {
       requireAuth(() => {});
       return;
     }
     
+    const newCompleted = !todo.completed;
+    
     try {
       await fetch('/api/todos', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, completed: !completed }),
+        body: JSON.stringify({ id: todo.id, completed: newCompleted }),
       });
-      setTodos(todos.map(t => t.id === id ? { ...t, completed: !completed } : t));
+      
+      // 重新加载数据以更新列表和历史记录
+      loadData();
     } catch (e) {
       console.error('Failed to toggle todo:', e);
     }
@@ -194,16 +213,29 @@ export function TodayGoals() {
     }
   };
 
-  // 统计：显示未完成的任务数量
+  // 统计：显示未完成的任务数量和已完成数量
   const totalPending = todos.length + planGoals.length;
+  const totalCompleted = completedTodos.length;
 
   return (
     <div className="h-full flex flex-col p-3">
       {/* 进度统计 */}
       <div className="flex items-center justify-between mb-2">
         <div className="text-sm text-muted-foreground">
-          {totalPending > 0 ? `${totalPending} 个待办` : '暂无待办'}
+          {totalPending > 0 ? `${totalPending} 个待办` : '已完成所有目标'}
         </div>
+        {totalCompleted > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => setShowHistory(!showHistory)}
+          >
+            <Clock className="w-3 h-3 mr-1" />
+            历史 {totalCompleted}
+            {showHistory ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />}
+          </Button>
+        )}
       </div>
       
       {loading ? (
@@ -221,7 +253,7 @@ export function TodayGoals() {
                   className="group flex items-center gap-2 p-2 rounded-lg hover:bg-muted/50 transition-colors border-l-2 border-primary/30"
                 >
                   <Checkbox
-                    checked={false}
+                    checked={plan.status === 'completed'}
                     onCheckedChange={() => togglePlanGoal(plan)}
                     className="data-[state=checked]:bg-primary data-[state=checked]:border-primary"
                   />
@@ -245,8 +277,8 @@ export function TodayGoals() {
                   className="group flex items-center gap-2 p-2 rounded-lg hover:bg-muted/50 transition-colors"
                 >
                   <Checkbox
-                    checked={false}
-                    onCheckedChange={() => toggleTodo(todo.id, todo.completed)}
+                    checked={todo.completed}
+                    onCheckedChange={() => toggleTodo(todo)}
                     className="data-[state=checked]:bg-primary data-[state=checked]:border-primary"
                   />
                   <Flag className={cn('w-3.5 h-3.5 flex-shrink-0', priorityConfig[todo.priority as keyof typeof priorityConfig]?.color)} />
@@ -270,6 +302,34 @@ export function TodayGoals() {
                 </p>
               )}
             </div>
+
+            {/* 历史记录展开区域 */}
+            {showHistory && completedTodos.length > 0 && (
+              <div className="flex-shrink-0 border-t pt-2 mt-2">
+                <div className="text-xs text-muted-foreground mb-2 flex items-center">
+                  <Clock className="w-3 h-3 mr-1" />
+                  今日已完成
+                </div>
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {completedTodos.map((todo) => (
+                    <div
+                      key={`completed-${todo.id}`}
+                      className="flex items-center gap-2 p-2 rounded-lg bg-muted/30 opacity-60"
+                    >
+                      <div className="w-3.5 h-3.5 rounded-full bg-primary/20 flex items-center justify-center">
+                        <div className="w-2 h-2 rounded-full bg-primary" />
+                      </div>
+                      <span className="flex-1 text-sm line-through truncate text-muted-foreground">
+                        {todo.content}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {todo.completed_at ? new Date(todo.completed_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* 添加新目标 */}
             <div className="flex-shrink-0">
