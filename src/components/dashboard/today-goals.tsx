@@ -10,7 +10,6 @@ import { useAuth } from '@/hooks/use-auth';
 
 // 自定义事件：计划数据变更
 const PLAN_CHANGED_EVENT = 'plan-data-changed';
-const TODO_UPDATED_EVENT = 'todo-updated';
 
 interface Todo {
   id: number;
@@ -150,8 +149,6 @@ export function TodayGoals() {
         setAllTodos([{ ...json.data, source: 'todo' }, ...allTodos]);
         setNewTodo('');
         setShowAdd(false);
-        // 通知思维导图刷新
-        window.dispatchEvent(new CustomEvent(TODO_UPDATED_EVENT));
       }
     } catch (e) {
       console.error('Failed to add todo:', e);
@@ -177,8 +174,6 @@ export function TodayGoals() {
       
       // 重新加载数据
       loadData();
-      // 通知思维导图刷新
-      window.dispatchEvent(new CustomEvent(TODO_UPDATED_EVENT));
     } catch (e) {
       console.error('Failed to toggle todo:', e);
     }
