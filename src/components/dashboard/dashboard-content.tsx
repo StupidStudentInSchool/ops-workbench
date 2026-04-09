@@ -6,7 +6,7 @@ import { CardTitle } from '@/components/ui/card';
 import { TodayGoals } from './today-goals';
 import { QuickTools } from './quick-tools';
 import { HotFocus } from './hot-focus';
-import { PlanBoard } from './plan-board';
+import { MindMap } from './mind-map';
 import { GripVertical, Calendar, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -21,10 +21,10 @@ interface WidgetPosition {
 
 // 默认布局配置（自由位置）
 const defaultPositions: WidgetPosition[] = [
-  { id: 'today-goals', x: 20, y: 80, width: 320, height: 420, zIndex: 1 },
-  { id: 'quick-tools', x: 360, y: 80, width: 300, height: 420, zIndex: 1 },
-  { id: 'hot-focus', x: 680, y: 80, width: 400, height: 420, zIndex: 1 },
-  { id: 'plan-board', x: 20, y: 520, width: 1060, height: 400, zIndex: 1 },
+  { id: 'today-goals', x: 20, y: 80, width: 320, height: 480, zIndex: 1 },
+  { id: 'quick-tools', x: 360, y: 80, width: 300, height: 480, zIndex: 1 },
+  { id: 'hot-focus', x: 680, y: 80, width: 400, height: 480, zIndex: 1 },
+  { id: 'mind-map', x: 20, y: 580, width: 1060, height: 360, zIndex: 1 },
 ];
 
 // 模块信息
@@ -32,7 +32,7 @@ const widgetInfo: Record<string, { title: string; icon: string }> = {
   'today-goals': { title: '今日目标', icon: '📋' },
   'quick-tools': { title: '快捷工具', icon: '⚡' },
   'hot-focus': { title: '热点关注', icon: '🔥' },
-  'plan-board': { title: '计划看板', icon: '📅' },
+  'mind-map': { title: '任务思维导图', icon: '🧠' },
 };
 
 // 网格吸附大小
@@ -384,7 +384,7 @@ export function DashboardContent() {
             {position.id === 'today-goals' && <TodayGoals />}
             {position.id === 'quick-tools' && <QuickTools />}
             {position.id === 'hot-focus' && <HotFocus />}
-            {position.id === 'plan-board' && <PlanBoard />}
+            {position.id === 'mind-map' && <MindMap />}
           </DraggableWidget>
         ))}
       </div>
