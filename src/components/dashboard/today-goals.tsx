@@ -94,9 +94,16 @@ export function TodayGoals() {
           return b.priority - a.priority;
         });
       
-      // 过滤今日目标的计划
+      // 过滤今日目标的计划：显示所有未完成的今日目标（goal_date <= today 且 status !== completed）
       const goalsData = (plansJson.data || [])
-        .filter((p: Plan) => p.is_goal && p.goal_date === today)
+        .filter((p: Plan) => {
+          // 是今日目标且未完成
+          if (!p.is_goal) return false;
+          if (p.status === 'completed') return false;
+          // goal_date 为今天或之前的未完成任务都显示
+          if (p.goal_date && p.goal_date <= today) return true;
+          return false;
+        })
         .map((p: Plan) => ({ ...p, source: 'plan' as const }));
       
       setAllTodos(todayTodos);
