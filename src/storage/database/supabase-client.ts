@@ -99,9 +99,20 @@ function getSupabaseClient(token?: string): SupabaseClient {
     key = serviceRoleKey ?? anonKey;
   }
 
+  // Custom fetch wrapper to handle upstream errors
+  const customFetch: typeof fetch = (input, init) => {
+    return fetch(input as URL | RequestInfo, init).catch((err) => {
+      if (err.message?.includes('upstream')) {
+        throw new Error('Database connection failed. Please try again.');
+      }
+      throw err;
+    });
+  };
+
   if (token) {
     return createClient(url, key, {
       global: {
+        fetch: customFetch,
         headers: { Authorization: `Bearer ${token}` },
       },
       db: {
@@ -115,6 +126,9 @@ function getSupabaseClient(token?: string): SupabaseClient {
   }
 
   return createClient(url, key, {
+    global: {
+      fetch: customFetch,
+    },
     db: {
       timeout: 60000,
     },
