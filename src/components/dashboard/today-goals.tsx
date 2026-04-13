@@ -83,14 +83,22 @@ export function TodayGoals() {
       const todosJson = await todosRes.json();
       const plansJson = await plansRes.json();
       
-      // 获取今日的所有待办（不管是否完成）
+      // 获取今日的所有待办：今天及之前未完成的任务都显示
       const todayTodos = (todosJson.data || [])
-        .filter((t: Todo) => t.due_date === today)
+        .filter((t: Todo) => {
+          // 只显示未完成的任务
+          if (t.completed) return false;
+          // 显示今天或之前日期的任务
+          if (t.due_date && t.due_date <= today) return true;
+          return false;
+        })
         .map((t: Todo) => ({ ...t, source: 'todo' as const }))
         .sort((a: Todo, b: Todo) => {
-          // 已完成的排在后面
-          if (a.completed !== b.completed) return a.completed ? 1 : -1;
-          // 同状态下按优先级排序
+          // 按日期倒序（最新的在前）
+          if (a.due_date !== b.due_date) {
+            return (b.due_date || '').localeCompare(a.due_date || '');
+          }
+          // 同日期内按优先级排序
           return b.priority - a.priority;
         });
       
