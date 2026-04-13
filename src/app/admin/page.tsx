@@ -214,6 +214,9 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [orderChanged, setOrderChanged] = useState(false); // 追踪排序是否改变
   
+  // 工作台配置
+  const [workbenchTitle, setWorkbenchTitle] = useState('OPC 工作台');
+  
   // 弹窗状态
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const [toolDialogOpen, setToolDialogOpen] = useState(false);
@@ -336,6 +339,11 @@ export default function AdminPage() {
     if (toolJson.data) setTools(toolJson.data);
     if (skillJson.data) setSkills(skillJson.data);
     if (configJson.data) setConfig(configJson.data);
+    
+    // 加载工作台标题配置
+    if (configJson.data?.workbench_title) {
+      setWorkbenchTitle(configJson.data.workbench_title as string);
+    }
   };
 
   // ========== 项目操作 ==========
@@ -598,6 +606,26 @@ export default function AdminPage() {
     }
   };
 
+  const saveWorkbenchConfig = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'workbench_title', value: workbenchTitle }),
+      });
+      const json = await res.json();
+      if (json.error) {
+        alert('保存失败: ' + json.error);
+      } else {
+        alert('工作台标题保存成功！');
+        loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const tabs = [
     { key: 'tools' as TabType, label: '工具中心', icon: Wrench, count: tools.length },
     { key: 'projects' as TabType, label: '项目案例', icon: Code2, count: projects.length },
@@ -834,6 +862,31 @@ export default function AdminPage() {
         {activeTab === 'config' && (
           <div className="space-y-6">
             <h2 className="text-xl font-semibold">全局配置</h2>
+
+            {/* 工作台配置 */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">工作台配置</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <Label>工作台标题</Label>
+                  <Input 
+                    value={workbenchTitle} 
+                    onChange={(e) => setWorkbenchTitle(e.target.value)} 
+                    placeholder="输入工作台标题，如：OPC 工作台"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    设置工作台顶部显示的标题名称
+                  </p>
+                </div>
+                <Button onClick={saveWorkbenchConfig} disabled={loading}>
+                  {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  保存工作台配置
+                </Button>
+              </CardContent>
+            </Card>
+            
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Hero 区域配置</CardTitle>

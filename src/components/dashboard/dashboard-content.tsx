@@ -35,6 +35,9 @@ const widgetInfo: Record<string, { title: string; icon: string }> = {
   'plan-board': { title: '计划看板', icon: '📅' },
 };
 
+// 默认工作台名称
+const DEFAULT_WORKBENCH_TITLE = 'OPC 工作台';
+
 // 网格吸附大小
 const GRID_SIZE = 20;
 
@@ -193,9 +196,26 @@ function DraggableWidget({
 export function DashboardContent() {
   const [positions, setPositions] = useState<WidgetPosition[]>([]);
   const [mounted, setMounted] = useState(false);
+  const [workbenchTitle, setWorkbenchTitle] = useState(DEFAULT_WORKBENCH_TITLE);
   const containerRef = useRef<HTMLDivElement>(null);
   const { isAuthenticated, authFetch } = useAuth();
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // 加载工作台配置
+  useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        const res = await fetch('/api/config?key=workbench_title');
+        const json = await res.json();
+        if (json.data?.config_value) {
+          setWorkbenchTitle(json.data.config_value);
+        }
+      } catch (e) {
+        console.error('加载工作台配置失败:', e);
+      }
+    };
+    loadConfig();
+  }, []);
 
   // 初始化加载
   useEffect(() => {
@@ -352,7 +372,7 @@ export function DashboardContent() {
             </div>
             
             <div className="flex flex-col">
-              <span className="text-lg font-semibold tracking-tight">OPC 工作台</span>
+              <span className="text-lg font-semibold tracking-tight">{workbenchTitle}</span>
               <span className="text-xs text-muted-foreground -mt-0.5">{greeting}，欢迎回来</span>
             </div>
           </div>
