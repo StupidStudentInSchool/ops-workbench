@@ -49,14 +49,39 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Key is required' }, { status: 400 });
   }
   
-  const { data, error } = await client
+  // 先尝试更新现有记录
+  const { data: existing, error: selectError } = await client
     .from('site_config')
-    .upsert(
-      { config_key: key, config_value: value },
-      { onConflict: 'config_key' }
-    )
-    .select()
-    .single();
+    .select('id')
+    .eq('config_key', key)
+    .maybeSingle();
+  
+  if (selectError) {
+    return NextResponse.json({ error: selectError.message }, { status: 500 });
+  }
+  
+  let data, error;
+  
+  if (existing) {
+    // 更新现有记录
+    const result = await client
+      .from('site_config')
+      .update({ config_value: value, updated_at: new Date().toISOString() })
+      .eq('id', existing.id)
+      .select()
+      .single();
+    data = result.data;
+    error = result.error;
+  } else {
+    // 插入新记录
+    const result = await client
+      .from('site_config')
+      .insert({ config_key: key, config_value: value })
+      .select()
+      .single();
+    data = result.data;
+    error = result.error;
+  }
   
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
