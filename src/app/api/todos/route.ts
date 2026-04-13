@@ -36,9 +36,12 @@ export async function POST(request: NextRequest) {
   const client = getSupabaseClient();
   const body = await request.json();
   
+  // 排除 id 字段，让数据库自动生成
+  const { id, ...insertData } = body;
+  
   const { data, error } = await client
     .from('todos')
-    .insert(body)
+    .insert(insertData)
     .select()
     .single();
   
