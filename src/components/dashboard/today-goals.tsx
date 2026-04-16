@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Plus, Trash2, Flag, Loader2, Target, ChevronDown, ChevronUp, ChevronRight, Clock, Calendar, RotateCcw } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Plus, Trash2, Flag, Loader2, Target, ChevronDown, ChevronUp, Clock, Calendar, RotateCcw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 
@@ -30,7 +31,7 @@ interface Plan {
   goal_date: string | null;
 }
 
-const priorityConfig = {
+const priorityConfig: Record<number, { label: string; color: string; bg: string }> = {
   0: { label: '普通', color: 'text-muted-foreground', bg: 'bg-muted' },
   1: { label: '重要', color: 'text-orange-500', bg: 'bg-orange-500/10' },
   2: { label: '紧急', color: 'text-red-500', bg: 'bg-red-500/10' },
@@ -67,7 +68,7 @@ export function TodayGoals() {
   const [newTodo, setNewTodo] = useState('');
   const [adding, setAdding] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
+  const [showHistoryDialog, setShowHistoryDialog] = useState(false);
   const { isAuthenticated, requireAuth } = useAuth();
 
   const loadData = useCallback(async () => {
@@ -267,11 +268,10 @@ export function TodayGoals() {
             variant="ghost"
             size="sm"
             className="h-6 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => setShowHistory(!showHistory)}
+            onClick={() => setShowHistoryDialog(true)}
           >
             <Clock className="w-3 h-3 mr-1" />
             历史
-            {showHistory ? <ChevronUp className="w-3 h-3 ml-1" /> : <ChevronDown className="w-3 h-3 ml-1" />}
           </Button>
         </div>
       </div>
@@ -351,11 +351,6 @@ export function TodayGoals() {
             )}
           </div>
 
-          {/* 历史记录区域 */}
-          {showHistory && (
-            <HistorySection onRestore={loadData} />
-          )}
-
           {/* 添加新目标 */}
           <div className="flex-shrink-0">
             {showAdd ? (
@@ -411,25 +406,37 @@ export function TodayGoals() {
           </div>
         </>
       )}
+
+      {/* 历史记录弹框 */}
+      <HistoryDialog 
+        open={showHistoryDialog} 
+        onOpenChange={setShowHistoryDialog}
+        onRestore={loadData}
+      />
     </div>
   );
 }
 
-// 历史记录子组件
-function HistorySection({ onRestore }: { onRestore: () => void }) {
+// 历史记录弹框组件
+function HistoryDialog({ open, onOpenChange, onRestore }: { 
+  open: boolean; 
+  onOpenChange: (open: boolean) => void;
+  onRestore: () => void;
+}) {
   const { isAuthenticated, requireAuth } = useAuth();
   const [history, setHistory] = useState<{ date: string; todos: Todo[] }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [restoring, setRestoring] = useState<number | null>(null);
 
   useEffect(() => {
+    if (!open) return;
+    
     const loadHistory = async () => {
       try {
         const res = await fetch('/api/todos?completed=true');
         const json = await res.json();
         
-        // 按日期分组，只显示昨天及之前的
+        // 按日期分组
         const today = new Date();
         const yesterday = new Date(today);
         yesterday.setDate(yesterday.getDate() - 1);
@@ -455,18 +462,6 @@ function HistorySection({ onRestore }: { onRestore: () => void }) {
           .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
         
         setHistory(sortedGroups);
-        
-        // 默认展开最近一周的数据
-        const recent = new Set<string>();
-        const oneWeekAgo = new Date(today);
-        oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-        
-        sortedGroups.forEach(({ date }) => {
-          if (new Date(date) >= oneWeekAgo) {
-            recent.add(date);
-          }
-        });
-        setExpanded(recent);
       } catch (e) {
         console.error('Failed to load history:', e);
       } finally {
@@ -475,7 +470,7 @@ function HistorySection({ onRestore }: { onRestore: () => void }) {
     };
     
     loadHistory();
-  }, []);
+  }, [open]);
 
   // 还原任务到今天
   const restoreTodo = async (todo: Todo) => {
@@ -486,18 +481,44 @@ function HistorySection({ onRestore }: { onRestore: () => void }) {
     
     setRestoring(todo.id);
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const restoreDate = new Date().toISOString().split('T')[0];
       await fetch('/api/todos', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: todo.id,
-          due_date: today,
-          completed: false, // 还原到今天，标记为未完成
+          due_date: restoreDate,
+          completed: false,
         }),
       });
       
-      // 通知父组件刷新
+      // 刷新历史列表
+      const res = await fetch('/api/todos?completed=true');
+      const json = await res.json();
+      
+      const now = new Date();
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      
+      const groups: Record<string, Todo[]> = {};
+      
+      (json.data || []).forEach((t: Todo) => {
+        if (t.due_date) {
+          const todoDate = new Date(t.due_date);
+          if (todoDate < yesterday) {
+            if (!groups[t.due_date]) {
+              groups[t.due_date] = [];
+            }
+            groups[t.due_date].push(t);
+          }
+        }
+      });
+      
+      const sortedGroups = Object.entries(groups)
+        .map(([date, todos]) => ({ date, todos }))
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      
+      setHistory(sortedGroups);
       onRestore();
     } catch (e) {
       console.error('Failed to restore todo:', e);
@@ -506,91 +527,136 @@ function HistorySection({ onRestore }: { onRestore: () => void }) {
     }
   };
 
-  const toggleExpand = (date: string) => {
-    const newExpanded = new Set(expanded);
-    if (newExpanded.has(date)) {
-      newExpanded.delete(date);
-    } else {
-      newExpanded.add(date);
-    }
-    setExpanded(newExpanded);
-  };
-
   const totalHistoryCount = history.reduce((sum, g) => sum + g.todos.length, 0);
 
-  if (loading) {
-    return (
-      <div className="flex-shrink-0 border-t pt-2 mt-2">
-        <div className="flex items-center justify-center py-2">
-          <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-
-  if (history.length === 0) {
-    return (
-      <div className="flex-shrink-0 border-t pt-2 mt-2">
-        <div className="text-xs text-muted-foreground text-center py-2">
-          暂无历史记录
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex-shrink-0 border-t pt-2 mt-2 max-h-48 overflow-y-auto">
-      <div className="text-xs text-muted-foreground mb-2 flex items-center">
-        <Calendar className="w-3 h-3 mr-1" />
-        历史记录（共 {totalHistoryCount} 项）
-      </div>
-      <div className="space-y-2">
-        {history.map(({ date, todos }) => (
-          <div key={date}>
-            <button
-              onClick={() => toggleExpand(date)}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground w-full py-1"
-            >
-              {expanded.has(date) ? (
-                <ChevronDown className="w-3 h-3" />
-              ) : (
-                <ChevronRight className="w-3 h-3" />
-              )}
-              {formatDate(date)} · {todos.length} 项已完成
-            </button>
-            {expanded.has(date) && (
-              <div className="pl-4 space-y-1 mt-1">
-                {todos.map((todo) => (
-                  <div
-                    key={todo.id}
-                    className="group flex items-center gap-2 p-1.5 rounded bg-muted/30 hover:bg-muted/50 transition-colors"
-                  >
-                    <div className="w-2 h-2 rounded-full bg-green-500 flex-shrink-0" />
-                    <span className="flex-1 text-xs line-through text-muted-foreground truncate">
-                      {todo.content}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="w-5 h-5 opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={() => restoreTodo(todo)}
-                      disabled={restoring === todo.id}
-                      title="还原到今天"
-                    >
-                      <RotateCcw className={cn("w-3 h-3 text-muted-foreground hover:text-primary", restoring === todo.id && "animate-spin")} />
-                    </Button>
-                    {todo.completed_at && (
-                      <span className="text-xs text-muted-foreground/60 flex-shrink-0">
-                        {new Date(todo.completed_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg max-h-[80vh] overflow-hidden flex flex-col">
+        <DialogHeader>
+          <div className="flex items-center justify-between pr-8">
+            <DialogTitle className="flex items-center gap-2 text-lg">
+              <Calendar className="w-5 h-5" />
+              历史完成记录
+              <span className="text-sm font-normal text-muted-foreground">
+                （共 {totalHistoryCount} 项）
+              </span>
+            </DialogTitle>
           </div>
-        ))}
-      </div>
-    </div>
+        </DialogHeader>
+        
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : history.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              暂无历史记录
+            </div>
+          ) : (
+            <div className="space-y-6 pr-2">
+              {history.map(({ date, todos }) => (
+                <div key={date}>
+                  <div className="sticky top-0 bg-background/95 backdrop-blur py-2 z-10 border-b">
+                    <h3 className="text-base font-semibold flex items-center gap-2">
+                      <span className="text-lg">{getDateEmoji(date)}</span>
+                      {formatDateFull(date)}
+                      <span className="text-sm font-normal text-muted-foreground">
+                        · {todos.length} 项已完成
+                      </span>
+                    </h3>
+                  </div>
+                  <div className="space-y-3 mt-3">
+                    {todos.map((todo) => (
+                      <div
+                        key={todo.id}
+                        className="flex items-start gap-3 p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors group"
+                      >
+                        <div className="w-3 h-3 rounded-full bg-green-500 mt-1.5 flex-shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-base leading-relaxed line-through text-muted-foreground">
+                            {todo.content}
+                          </p>
+                          <div className="flex items-center gap-4 mt-2">
+                            {todo.completed_at && (
+                              <span className="text-sm text-muted-foreground flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {new Date(todo.completed_at).toLocaleTimeString('zh-CN', { 
+                                  hour: '2-digit', 
+                                  minute: '2-digit' 
+                                })}
+                              </span>
+                            )}
+                            {priorityConfig[todo.priority] && (
+                              <span className={cn(
+                                "text-xs px-2 py-0.5 rounded",
+                                priorityConfig[todo.priority].bg,
+                                priorityConfig[todo.priority].color
+                              )}>
+                                {priorityConfig[todo.priority].label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
+                          onClick={() => restoreTodo(todo)}
+                          disabled={restoring === todo.id}
+                        >
+                          <RotateCcw className={cn(
+                            "w-4 h-4 mr-1", 
+                            restoring === todo.id && "animate-spin"
+                          )} />
+                          还原
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
+}
+
+// 格式化完整日期
+function formatDateFull(dateStr: string): string {
+  const date = new Date(dateStr);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  
+  const dateOnly = date.toISOString().split('T')[0];
+  const todayOnly = today.toISOString().split('T')[0];
+  const yesterdayOnly = yesterday.toISOString().split('T')[0];
+  
+  if (dateOnly === todayOnly) return '今天';
+  if (dateOnly === yesterdayOnly) return '昨天';
+  
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+// 获取日期对应的 emoji
+function getDateEmoji(dateStr: string): string {
+  const date = new Date(dateStr);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  
+  const dateOnly = date.toISOString().split('T')[0];
+  const todayOnly = today.toISOString().split('T')[0];
+  const yesterdayOnly = yesterday.toISOString().split('T')[0];
+  
+  if (dateOnly === todayOnly) return '📅';
+  if (dateOnly === yesterdayOnly) return '🗓️';
+  
+  // 根据星期几返回不同 emoji
+  const dayOfWeek = date.getDay();
+  const weekEmojis = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  return weekEmojis[dayOfWeek];
 }
