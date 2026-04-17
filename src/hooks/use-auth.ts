@@ -5,14 +5,16 @@ import { useRouter } from 'next/navigation';
 
 interface AuthState {
   isAuthenticated: boolean;
+  isAdmin: boolean;
   isLoading: boolean;
-  user: { email: string } | null;
+  user: { email: string; id?: number; role?: string } | null;
 }
 
 export function useAuth() {
   const router = useRouter();
   const [authState, setAuthState] = useState<AuthState>({
     isAuthenticated: false,
+    isAdmin: false,
     isLoading: true,
     user: null,
   });
@@ -23,12 +25,15 @@ export function useAuth() {
       // 先检查 localStorage 中的 token
       const localToken = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
       
-      // 如果 localStorage 有 token，直接认为已登录
+      // 如果 localStorage 有 token
       if (localToken) {
+        // 检查是否是管理员 token
+        const isAdmin = localToken.startsWith('admin_');
         setAuthState({
           isAuthenticated: true,
+          isAdmin,
           isLoading: false,
-          user: { email: '770502143@qq.com' },
+          user: { email: '770502143@qq.com', role: isAdmin ? 'admin' : 'user' },
         });
         return true;
       }
@@ -40,6 +45,7 @@ export function useAuth() {
       if (json.authenticated) {
         setAuthState({
           isAuthenticated: true,
+          isAdmin: json.isAdmin || false,
           isLoading: false,
           user: json.user,
         });
@@ -47,6 +53,7 @@ export function useAuth() {
       } else {
         setAuthState({
           isAuthenticated: false,
+          isAdmin: false,
           isLoading: false,
           user: null,
         });
@@ -55,6 +62,7 @@ export function useAuth() {
     } catch {
       setAuthState({
         isAuthenticated: false,
+        isAdmin: false,
         isLoading: false,
         user: null,
       });
@@ -97,7 +105,7 @@ export function useAuth() {
       headers,
     });
   }, []);
-
+  
   return {
     ...authState,
     checkAuth,

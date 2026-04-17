@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Lock, Mail, Loader2, ArrowLeft } from 'lucide-react';
+import { Lock, Mail, Loader2, ArrowLeft, User } from 'lucide-react';
 import Link from 'next/link';
 
 export default function LoginPage() {
@@ -119,7 +119,14 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 pt-4 border-t border-border/50">
+          <div className="mt-6 pt-4 border-t border-border/50 space-y-2">
+            <Link 
+              href="/admin/register" 
+              className="flex items-center justify-center gap-2 text-sm text-primary hover:text-primary/80 transition-colors"
+            >
+              <User className="w-4 h-4" />
+              没有账号？立即注册
+            </Link>
             <Link 
               href="/" 
               className="flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"

@@ -211,7 +211,7 @@ export function DashboardContent() {
   const [isEditingLayout, setIsEditingLayout] = useState(false); // 是否在编辑默认布局模式
   const [savingDefault, setSavingDefault] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { isAuthenticated, authFetch } = useAuth();
+  const { isAuthenticated, isAdmin, authFetch } = useAuth();
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // 加载工作台配置
@@ -456,20 +456,18 @@ export function DashboardContent() {
               </>
             ) : (
               <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (isAuthenticated) {
+                {isAdmin && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
                       setIsEditingLayout(true);
-                    } else {
-                      alert('请先登录');
-                    }
-                  }}
-                >
-                  <Edit3 className="w-4 h-4 mr-1" />
-                  编辑默认布局
-                </Button>
+                    }}
+                  >
+                    <Edit3 className="w-4 h-4 mr-1" />
+                    编辑默认布局
+                  </Button>
+                )}
                 <a
                   href="/admin"
                   className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
