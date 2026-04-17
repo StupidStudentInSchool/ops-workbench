@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 
 export default function MeetingPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
 
   // 会议纪要功能不需要强制登录，已登录用户会有更好的体验
   useEffect(() => {
@@ -40,9 +40,9 @@ export default function MeetingPage() {
         <div className="flex-1">
           <h1 className="text-lg font-semibold">会议纪要</h1>
         </div>
-        {isAuthenticated && (
+        {isAuthenticated && user && (
           <span className="text-sm text-muted-foreground">
-            欢迎，{useAuth().user?.name || '用户'}
+            欢迎，{user.name || '用户'}
           </span>
         )}
       </header>
