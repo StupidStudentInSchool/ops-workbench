@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Plus, Trash2, Flag, Loader2, Target, ChevronDown, ChevronUp, Clock, Calendar, RotateCcw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 
 // 自定义事件：计划数据变更
 const PLAN_CHANGED_EVENT = 'plan-data-changed';
@@ -77,8 +78,8 @@ export function TodayGoals() {
       
       // 并行加载所有待办和计划
       const [todosRes, plansRes] = await Promise.all([
-        fetch('/api/todos'),
-        fetch('/api/plans'),
+        authFetch('/api/todos'),
+        authFetch('/api/plans'),
       ]);
       
       const todosJson = await todosRes.json();
@@ -159,7 +160,7 @@ export function TodayGoals() {
     setAdding(true);
     try {
       const today = new Date().toISOString().split('T')[0];
-      const res = await fetch('/api/todos', {
+      const res = await authFetch('/api/todos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -190,7 +191,7 @@ export function TodayGoals() {
     const newCompleted = !todo.completed;
     
     try {
-      await fetch('/api/todos', {
+      await authFetch('/api/todos', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: todo.id, completed: newCompleted }),
@@ -212,7 +213,7 @@ export function TodayGoals() {
     const newStatus = plan.status === 'completed' ? 'in_progress' : 'completed';
     
     try {
-      await fetch('/api/plans', {
+      await authFetch('/api/plans', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -237,7 +238,7 @@ export function TodayGoals() {
     }
     
     try {
-      await fetch(`/api/todos?id=${id}`, { method: 'DELETE' });
+      await authFetch(`/api/todos?id=${id}`, { method: 'DELETE' });
       setAllTodos(allTodos.filter(t => t.id !== id));
     } catch (e) {
       console.error('Failed to delete todo:', e);
@@ -441,7 +442,7 @@ function HistoryDialog({ open, onOpenChange, onRestore }: {
     
     const loadHistory = async () => {
       try {
-        const res = await fetch('/api/todos?completed=true');
+        const res = await authFetch('/api/todos?completed=true');
         const json = await res.json();
         
         // 按日期分组
@@ -490,7 +491,7 @@ function HistoryDialog({ open, onOpenChange, onRestore }: {
     setRestoring(todo.id);
     try {
       const restoreDate = new Date().toISOString().split('T')[0];
-      await fetch('/api/todos', {
+      await authFetch('/api/todos', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -501,7 +502,7 @@ function HistoryDialog({ open, onOpenChange, onRestore }: {
       });
       
       // 刷新历史列表
-      const res = await fetch('/api/todos?completed=true');
+      const res = await authFetch('/api/todos?completed=true');
       const json = await res.json();
       
       const now = new Date();

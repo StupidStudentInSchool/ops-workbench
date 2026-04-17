@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface Project {
   id: number;
@@ -24,7 +25,7 @@ export function ProjectProgress() {
   useEffect(() => {
     const loadProjects = async () => {
       try {
-        const res = await fetch('/api/projects?active=true');
+        const res = await authFetch('/api/projects?active=true');
         const json = await res.json();
         setProjects(json.data || []);
       } catch (e) {

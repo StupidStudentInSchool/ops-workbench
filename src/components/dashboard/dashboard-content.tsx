@@ -8,6 +8,7 @@ import { QuickTools } from './quick-tools';
 import { HotFocus } from './hot-focus';
 import { PlanBoard } from './plan-board';
 import { GripVertical, Calendar, Sparkles, Save, Edit3 } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 import { useAuth } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -218,7 +219,7 @@ export function DashboardContent() {
   useEffect(() => {
     const loadConfig = async () => {
       try {
-        const res = await fetch('/api/config?key=workbench_title');
+        const res = await authFetch('/api/config?key=workbench_title');
         const json = await res.json();
         if (json.data?.config_value) {
           setWorkbenchTitle(json.data.config_value);
@@ -237,7 +238,7 @@ export function DashboardContent() {
       if (isEditingLayout) {
         // 尝试从数据库加载已保存的默认布局
         try {
-          const configRes = await fetch('/api/config?key=default_layout');
+          const configRes = await authFetch('/api/config?key=default_layout');
           const configJson = await configRes.json();
           if (configJson.data?.config_value && Array.isArray(configJson.data.config_value)) {
             setPositions(configJson.data.config_value);
@@ -269,7 +270,7 @@ export function DashboardContent() {
 
       // 使用默认布局（先检查数据库中是否有保存的默认布局）
       try {
-        const configRes = await fetch('/api/config?key=default_layout');
+        const configRes = await authFetch('/api/config?key=default_layout');
         const configJson = await configRes.json();
         if (configJson.data?.config_value && Array.isArray(configJson.data.config_value)) {
           setPositions(configJson.data.config_value);

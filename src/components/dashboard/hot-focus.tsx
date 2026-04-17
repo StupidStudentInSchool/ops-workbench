@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { RefreshCw, Loader2, TrendingUp, TrendingDown, Clock, ArrowLeft, ArrowRight } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 import { cn } from '@/lib/utils';
 
 interface RSSItem {
@@ -80,7 +81,7 @@ export function HotFocus() {
   const loadMarketData = useCallback(async () => {
     setMarketRefreshing(true);
     try {
-      const res = await fetch('/api/market');
+      const res = await authFetch('/api/market');
       const json = await res.json();
       if (json.data) {
         setMarketData(json.data);
@@ -99,7 +100,7 @@ export function HotFocus() {
     
     setRSSLoading(true);
     try {
-      const res = await fetch('/api/rss');
+      const res = await authFetch('/api/rss');
       const json = await res.json();
       if (json.success && json.data) {
         setRSSData(json.data);

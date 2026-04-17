@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 
 // 自定义事件：计划数据变更
 const PLAN_CHANGED_EVENT = 'plan-data-changed';
@@ -202,7 +203,7 @@ export function PlanBoard() {
 
   const loadPlans = useCallback(async () => {
     try {
-      const res = await fetch('/api/plans');
+      const res = await authFetch('/api/plans');
       const json = await res.json();
       setPlans(json.data || []);
       // 默认展开所有有子任务的节点
@@ -308,7 +309,7 @@ export function PlanBoard() {
     const newStatus = plan.status === 'completed' ? 'in_progress' : 'completed';
     
     try {
-      const res = await fetch('/api/plans', {
+      const res = await authFetch('/api/plans', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -337,7 +338,7 @@ export function PlanBoard() {
     setSaving(true);
     try {
       if (editingPlan) {
-        const res = await fetch('/api/plans', {
+        const res = await authFetch('/api/plans', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -354,7 +355,7 @@ export function PlanBoard() {
           notifyPlanChanged(); // 通知其他组件
         }
       } else {
-        const res = await fetch('/api/plans', {
+        const res = await authFetch('/api/plans', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -401,11 +402,11 @@ export function PlanBoard() {
       if (hasChildren) {
         const childIds = plans.filter(p => p.parent_id === plan.id).map(p => p.id);
         for (const childId of childIds) {
-          await fetch(`/api/plans?id=${childId}`, { method: 'DELETE' });
+          await authFetch(`/api/plans?id=${childId}`, { method: 'DELETE' });
         }
       }
       
-      const res = await fetch(`/api/plans?id=${plan.id}`, { method: 'DELETE' });
+      const res = await authFetch(`/api/plans?id=${plan.id}`, { method: 'DELETE' });
       const json = await res.json();
       if (json.error) {
         alert('删除失败: ' + json.error);

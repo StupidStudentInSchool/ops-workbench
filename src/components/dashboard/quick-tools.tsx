@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Wrench, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import Link from 'next/link';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface Tool {
   id: number;
@@ -70,7 +71,7 @@ export function QuickTools() {
   useEffect(() => {
     const loadTools = async () => {
       try {
-        const res = await fetch('/api/tools?active=true');
+        const res = await authFetch('/api/tools?active=true');
         const json = await res.json();
         setTools([...builtInTools, ...(json.data || [])]);
       } catch (e) {
