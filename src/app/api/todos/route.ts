@@ -26,10 +26,15 @@ export async function GET(request: NextRequest) {
     query = query.eq('completed', completed === 'true');
   }
   
-  // 用户隔离：管理员可以看到所有数据，普通用户只看自己的数据或无归属数据
-  if (!auth.isAdmin && auth.userId) {
-    // 普通用户可以看到自己的数据，以及没有归属的数据（user_id IS NULL）
-    query = query.or(`user_id.eq.${auth.userId},user_id.is.null`);
+  // 用户隔离：
+  // 1. 未登录用户：只能看到无归属数据（user_id IS NULL）- 目前没有这类数据
+  // 2. 登录用户（包括管理员）：只能看到自己的数据（user_id = 当前用户ID）
+  if (auth.userId) {
+    // 登录用户只看自己的数据
+    query = query.eq('user_id', auth.userId);
+  } else {
+    // 未登录用户（理论上不应该发生，因为我们已经在其他地方做了登录检查）
+    query = query.is('user_id', null);
   }
   
   const { data, error } = await query;
@@ -57,10 +62,9 @@ export async function POST(request: NextRequest) {
   // 排除 id 字段，让数据库自动生成
   const { id, ...insertData } = body;
   
-  // 管理员创建的数据不设置 user_id（全局数据），普通用户设置 user_id
-  const insertDataWithUser = auth.isAdmin 
-    ? insertData 
-    : { ...insertData, user_id: auth.userId };
+  // 所有登录用户创建的数据都设置 user_id
+  // 管理员和普通用户都使用自己的 userId
+  const insertDataWithUser = { ...insertData, user_id: auth.userId };
   
   const { data, error } = await client
     .from('todos')
@@ -88,15 +92,15 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'ID is required' }, { status: 400 });
   }
   
-  // 非管理员只能修改自己的待办或无归属的待办
-  if (!auth.isAdmin && auth.userId) {
+  // 用户只能修改自己的待办
+  if (auth.userId) {
     const { data: existing } = await client
       .from('todos')
       .select('user_id')
       .eq('id', id)
       .maybeSingle();
     
-    if (existing && existing.user_id !== null && existing.user_id !== auth.userId) {
+    if (existing && existing.user_id !== auth.userId) {
       return NextResponse.json({ error: '无权限修改此待办' }, { status: 403 });
     }
   }
@@ -133,15 +137,15 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'ID is required' }, { status: 400 });
   }
   
-  // 非管理员只能删除自己的待办或无归属的待办
-  if (!auth.isAdmin && auth.userId) {
+  // 用户只能删除自己的待办
+  if (auth.userId) {
     const { data: existing } = await client
       .from('todos')
       .select('user_id')
       .eq('id', parseInt(id))
       .maybeSingle();
     
-    if (existing && existing.user_id !== null && existing.user_id !== auth.userId) {
+    if (existing && existing.user_id !== auth.userId) {
       return NextResponse.json({ error: '无权限删除此待办' }, { status: 403 });
     }
   }
