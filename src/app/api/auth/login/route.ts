@@ -59,13 +59,15 @@ export async function POST(request: NextRequest) {
       isAdmin: user.role === 'admin',
     });
     
+    // 开发环境下不使用 secure 模式
     const isSecure = request.headers.get('x-forwarded-proto') === 'https' || 
                      request.nextUrl.protocol === 'https:';
     
+    // 在开发环境使用更宽松的 cookie 设置
     response.cookies.set('token', `${user.id}_${token}`, {
       httpOnly: true,
       secure: isSecure,
-      sameSite: 'lax',
+      sameSite: isSecure ? 'lax' : 'none',
       maxAge: 60 * 60 * 24 * 7,
       path: '/',
     });

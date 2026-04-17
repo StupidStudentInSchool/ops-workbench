@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Lock, Mail, Loader2, ArrowLeft, User } from 'lucide-react';
+import { Lock, Mail, Loader2, ArrowLeft, User, CheckCircle } from 'lucide-react';
 import Link from 'next/link';
 
 export default function LoginPage() {
@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,8 +38,14 @@ export default function LoginPage() {
         return;
       }
 
-      // 登录成功，使用 window.location 强制刷新页面跳转
-      window.location.href = '/admin';
+      // 登录成功，显示提示后跳转
+      setSuccess(true);
+      setLoading(false);
+      
+      // 延迟跳转
+      setTimeout(() => {
+        window.location.href = '/admin';
+      }, 500);
     } catch (err) {
       setError('网络错误，请重试');
       setLoading(false);
@@ -102,11 +109,23 @@ export default function LoginPage() {
               </div>
             )}
 
-            <Button type="submit" className="w-full" disabled={loading}>
+            {success && (
+              <div className="text-sm text-green-600 bg-green-50 dark:bg-green-950/20 px-3 py-2 rounded-md flex items-center gap-2">
+                <CheckCircle className="w-4 h-4" />
+                登录成功，正在跳转...
+              </div>
+            )}
+
+            <Button type="submit" className="w-full" disabled={loading || success}>
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                   登录中...
+                </>
+              ) : success ? (
+                <>
+                  <CheckCircle className="w-4 h-4 mr-2" />
+                  登录成功
                 </>
               ) : (
                 '登录'
