@@ -9,6 +9,7 @@ import { HotFocus } from './hot-focus';
 import { PlanBoard } from './plan-board';
 import { GripVertical, Calendar, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { cn } from '@/lib/utils';
 
 interface WidgetPosition {
   id: string;
@@ -51,11 +52,13 @@ function DraggableWidget({
   position,
   onPositionChange,
   onBringToFront,
+  isDraggable,
   children,
 }: {
   position: WidgetPosition;
   onPositionChange: (id: string, x: number, y: number, width: number, height: number) => void;
   onBringToFront: (id: string) => void;
+  isDraggable: boolean;
   children: React.ReactNode;
 }) {
   const info = widgetInfo[position.id];
@@ -66,6 +69,7 @@ function DraggableWidget({
 
   // 开始拖拽
   const handleDragStart = (e: React.MouseEvent) => {
+    if (!isDraggable) return;
     e.preventDefault();
     onBringToFront(position.id);
     
@@ -102,6 +106,7 @@ function DraggableWidget({
 
   // 开始调整大小
   const handleResizeStart = (e: React.MouseEvent) => {
+    if (!isDraggable) return;
     e.preventDefault();
     e.stopPropagation();
     onBringToFront(position.id);
@@ -157,12 +162,15 @@ function DraggableWidget({
           : '0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03)',
       }}
     >
-      {/* 可拖拽的标题栏 - 温暖工作室风格 */}
+      {/* 标题栏 */}
       <div
-        className="flex items-center gap-2 px-4 py-3 cursor-grab active:cursor-grabbing border-b bg-muted/30"
+        className={cn(
+          "flex items-center gap-2 px-4 py-3 border-b bg-muted/30",
+          isDraggable && "cursor-grab active:cursor-grabbing"
+        )}
         onMouseDown={handleDragStart}
       >
-        <GripVertical className="w-4 h-4 text-muted-foreground/50" />
+        <GripVertical className={cn("w-4 h-4 text-muted-foreground/50", !isDraggable && "opacity-0")} />
         <span className="text-base">{info?.icon}</span>
         <CardTitle className="text-sm font-semibold flex-1 text-foreground">
           {info?.title}
@@ -174,21 +182,23 @@ function DraggableWidget({
         {children}
       </div>
       
-      {/* 调整大小手柄 */}
-      <div
-        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize p-0.5 hover:bg-muted/50 rounded-tl-sm transition-colors"
-        onMouseDown={handleResizeStart}
-      >
-        <svg
-          className="w-3 h-3 text-muted-foreground/40"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
+      {/* 调整大小手柄 - 仅登录用户可调整 */}
+      {isDraggable && (
+        <div
+          className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize p-0.5 hover:bg-muted/50 rounded-tl-sm transition-colors"
+          onMouseDown={handleResizeStart}
         >
-          <path d="M21 21H12M21 21V12M21 21L12 12" />
-        </svg>
-      </div>
+          <svg
+            className="w-3 h-3 text-muted-foreground/40"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M21 21H12M21 21V12M21 21L12 12" />
+          </svg>
+        </div>
+      )}
     </Card>
   );
 }
@@ -220,15 +230,13 @@ export function DashboardContent() {
   // 初始化加载
   useEffect(() => {
     const loadLayout = async () => {
-      // 如果已登录，优先从数据库加载
+      // 如果已登录，尝试从数据库加载用户自己的布局
       if (isAuthenticated) {
         try {
           const res = await authFetch('/api/layout');
           const json = await res.json();
           if (json.success && json.data && Array.isArray(json.data) && json.data.length > 0) {
             setPositions(json.data);
-            // 同时缓存到 localStorage
-            localStorage.setItem('dashboard-positions', JSON.stringify(json.data));
             setMounted(true);
             return;
           }
@@ -237,53 +245,35 @@ export function DashboardContent() {
         }
       }
 
-      // 未登录或数据库加载失败，从 localStorage 加载
-      const saved = localStorage.getItem('dashboard-positions');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length === defaultPositions.length) {
-            setPositions(parsed);
-          } else {
-            setPositions(defaultPositions);
-          }
-        } catch {
-          setPositions(defaultPositions);
-        }
-      } else {
-        setPositions(defaultPositions);
-      }
+      // 使用默认布局（未登录用户或登录用户没有自定义布局时）
+      setPositions(defaultPositions);
       setMounted(true);
     };
 
     loadLayout();
   }, [isAuthenticated, authFetch]);
 
-  // 保存布局（防抖，登录用户保存到数据库）
+  // 保存布局（防抖，仅登录用户保存到数据库）
   useEffect(() => {
-    if (mounted && positions.length > 0) {
-      // 始终保存到 localStorage 作为本地缓存
-      localStorage.setItem('dashboard-positions', JSON.stringify(positions));
-
-      // 如果已登录，同时保存到数据库
-      if (isAuthenticated) {
-        // 使用防抖，避免频繁请求
-        if (saveTimeoutRef.current) {
-          clearTimeout(saveTimeoutRef.current);
-        }
-        saveTimeoutRef.current = setTimeout(async () => {
-          try {
-            await authFetch('/api/layout', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ layoutData: positions }),
-            });
-          } catch (e) {
-            console.error('保存布局到数据库失败:', e);
-          }
-        }, 500);
-      }
+    if (!mounted || positions.length === 0 || !isAuthenticated) {
+      return;
     }
+    
+    // 使用防抖，避免频繁请求
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    saveTimeoutRef.current = setTimeout(async () => {
+      try {
+        await authFetch('/api/layout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ layoutData: positions }),
+        });
+      } catch (e) {
+        console.error('保存布局到数据库失败:', e);
+      }
+    }, 500);
 
     return () => {
       if (saveTimeoutRef.current) {
@@ -307,21 +297,19 @@ export function DashboardContent() {
     });
   }, []);
 
-  // 重置布局（保留函数但不暴露UI）
+  // 重置布局（仅登录用户可用）
   const handleReset = useCallback(async () => {
+    if (!isAuthenticated) return;
+    
     setPositions(defaultPositions);
-    localStorage.removeItem('dashboard-positions');
-    // 如果已登录，也清除数据库中的布局
-    if (isAuthenticated) {
-      try {
-        await authFetch('/api/layout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ layoutData: defaultPositions }),
-        });
-      } catch (e) {
-        console.error('重置布局失败:', e);
-      }
+    try {
+      await authFetch('/api/layout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ layoutData: defaultPositions }),
+      });
+    } catch (e) {
+      console.error('重置布局失败:', e);
     }
   }, [isAuthenticated, authFetch]);
 
@@ -408,6 +396,7 @@ export function DashboardContent() {
             position={position}
             onPositionChange={handlePositionChange}
             onBringToFront={handleBringToFront}
+            isDraggable={isAuthenticated}
           >
             {position.id === 'today-goals' && <TodayGoals />}
             {position.id === 'quick-tools' && <QuickTools />}
