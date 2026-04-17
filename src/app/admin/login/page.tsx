@@ -37,11 +37,6 @@ export default function LoginPage() {
         return;
       }
 
-      // 存储 token 到 localStorage 作为备用验证方式
-      if (data.token) {
-        localStorage.setItem('admin_token', data.token);
-      }
-      
       // 登录成功，使用 window.location 强制刷新页面跳转
       window.location.href = '/admin';
     } catch (err) {

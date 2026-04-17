@@ -3,17 +3,22 @@ import { NextRequest, NextResponse } from 'next/server';
 // 需要登录才能操作的 API（写操作）
 const protectedApiRoutes = ['/api/projects', '/api/tools', '/api/skills', '/api/config'];
 
-// 简单验证 token 格式
+// 简单验证 token 格式: userId_token
 function isValidToken(token: string | null | undefined): boolean {
   if (!token) return false;
-  return token.startsWith('admin_');
+  const parts = token.split('_');
+  if (parts.length >= 1) {
+    const userId = parseInt(parts[0], 10);
+    return !isNaN(userId) && userId > 0;
+  }
+  return false;
 }
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   
   // 从 cookie 或 Authorization header 获取 token
-  const cookieToken = request.cookies.get('admin_token')?.value;
+  const cookieToken = request.cookies.get('token')?.value;
   const authHeader = request.headers.get('Authorization')?.replace('Bearer ', '');
   const token = cookieToken || authHeader || null;
 

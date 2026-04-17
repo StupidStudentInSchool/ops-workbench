@@ -2,10 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 import bcrypt from 'bcryptjs';
 
-// 内置管理员账号
-const ADMIN_EMAIL = '770502143@qq.com';
-const ADMIN_PASSWORD = 'linlibin.wd';
-
 // 简单的 token 生成
 function generateToken(): string {
   return `${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -16,30 +12,11 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { email, password } = body;
 
-    // 优先验证内置管理员账号
-    if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-      const token = generateToken();
-
-      const response = NextResponse.json({ 
-        success: true, 
-        message: '登录成功',
-        user: { email: ADMIN_EMAIL, role: 'admin' },
-        token,
-        isAdmin: true,
-      });
-      
-      const isSecure = request.headers.get('x-forwarded-proto') === 'https' || 
-                       request.nextUrl.protocol === 'https:';
-      
-      response.cookies.set('admin_token', `admin_${token}`, {
-        httpOnly: true,
-        secure: isSecure,
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 7,
-        path: '/',
-      });
-
-      return response;
+    if (!email || !password) {
+      return NextResponse.json(
+        { error: '邮箱和密码为必填项' },
+        { status: 400 }
+      );
     }
 
     // 验证数据库中的用户
@@ -85,7 +62,7 @@ export async function POST(request: NextRequest) {
     const isSecure = request.headers.get('x-forwarded-proto') === 'https' || 
                      request.nextUrl.protocol === 'https:';
     
-    response.cookies.set('admin_token', `${user.id}_${token}`, {
+    response.cookies.set('token', `${user.id}_${token}`, {
       httpOnly: true,
       secure: isSecure,
       sameSite: 'lax',

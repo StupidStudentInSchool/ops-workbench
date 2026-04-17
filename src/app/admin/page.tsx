@@ -190,7 +190,10 @@ const emptySkill: Skill = {
 
 // 带认证的 fetch 函数
 const authFetch = async (url: string, options: RequestInit = {}) => {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+  // 从 cookie 获取 token
+  const token = typeof document !== 'undefined'
+    ? document.cookie.split('; ').find(row => row.startsWith('token='))?.split('=')[1]
+    : null;
   const headers = new Headers(options.headers as HeadersInit | undefined);
   
   // 如果有 token，添加到 Authorization header
@@ -236,17 +239,6 @@ export default function AdminPage() {
   // 检查登录状态
   useEffect(() => {
     const checkAuth = async () => {
-      // 先检查 localStorage 中的 token（备用认证方式）
-      const localToken = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-      
-      // 如果 localStorage 有 token，直接认为已登录
-      if (localToken) {
-        setCheckingAuth(false);
-        loadAll();
-        return;
-      }
-      
-      // 否则检查 cookie
       try {
         const res = await fetch('/api/auth/check');
         const data = await res.json();
@@ -254,6 +246,9 @@ export default function AdminPage() {
           router.push('/admin/login');
           return;
         }
+        
+        setCheckingAuth(false);
+        loadAll();
         setCheckingAuth(false);
         loadAll();
       } catch (e) {
@@ -314,8 +309,6 @@ export default function AdminPage() {
 
   // 登出
   const handleLogout = async () => {
-    // 清除 localStorage 中的 token
-    localStorage.removeItem('admin_token');
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/admin/login');
   };
