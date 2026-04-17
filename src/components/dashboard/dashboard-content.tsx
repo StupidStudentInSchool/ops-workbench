@@ -7,9 +7,10 @@ import { TodayGoals } from './today-goals';
 import { QuickTools } from './quick-tools';
 import { HotFocus } from './hot-focus';
 import { PlanBoard } from './plan-board';
-import { GripVertical, Calendar, Sparkles } from 'lucide-react';
+import { GripVertical, Calendar, Sparkles, Save, Edit3 } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 interface WidgetPosition {
   id: string;
@@ -20,8 +21,8 @@ interface WidgetPosition {
   zIndex: number;
 }
 
-// 默认布局配置（自由位置）
-const defaultPositions: WidgetPosition[] = [
+// 默认布局配置（可导出供外部使用）
+export const DEFAULT_POSITIONS: WidgetPosition[] = [
   { id: 'today-goals', x: 20, y: 80, width: 320, height: 420, zIndex: 1 },
   { id: 'quick-tools', x: 360, y: 80, width: 300, height: 420, zIndex: 1 },
   { id: 'hot-focus', x: 680, y: 80, width: 400, height: 420, zIndex: 1 },
@@ -207,6 +208,8 @@ export function DashboardContent() {
   const [positions, setPositions] = useState<WidgetPosition[]>([]);
   const [mounted, setMounted] = useState(false);
   const [workbenchTitle, setWorkbenchTitle] = useState(DEFAULT_WORKBENCH_TITLE);
+  const [isEditingLayout, setIsEditingLayout] = useState(false); // 是否在编辑默认布局模式
+  const [savingDefault, setSavingDefault] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const { isAuthenticated, authFetch } = useAuth();
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -230,7 +233,26 @@ export function DashboardContent() {
   // 初始化加载
   useEffect(() => {
     const loadLayout = async () => {
-      // 如果已登录，尝试从数据库加载用户自己的布局
+      // 如果在编辑默认布局模式，加载当前默认布局用于编辑
+      if (isEditingLayout) {
+        // 尝试从数据库加载已保存的默认布局
+        try {
+          const configRes = await fetch('/api/config?key=default_layout');
+          const configJson = await configRes.json();
+          if (configJson.data?.config_value && Array.isArray(configJson.data.config_value)) {
+            setPositions(configJson.data.config_value);
+            setMounted(true);
+            return;
+          }
+        } catch (e) {
+          console.error('加载已保存的默认布局失败:', e);
+        }
+        setPositions([...DEFAULT_POSITIONS]);
+        setMounted(true);
+        return;
+      }
+
+      // 如果已登录，优先加载用户自己的布局
       if (isAuthenticated) {
         try {
           const res = await authFetch('/api/layout');
@@ -245,17 +267,33 @@ export function DashboardContent() {
         }
       }
 
-      // 使用默认布局（未登录用户或登录用户没有自定义布局时）
-      setPositions(defaultPositions);
+      // 使用默认布局（先检查数据库中是否有保存的默认布局）
+      try {
+        const configRes = await fetch('/api/config?key=default_layout');
+        const configJson = await configRes.json();
+        if (configJson.data?.config_value && Array.isArray(configJson.data.config_value)) {
+          setPositions(configJson.data.config_value);
+          setMounted(true);
+          return;
+        }
+      } catch (e) {
+        console.error('加载默认布局失败:', e);
+      }
+      setPositions([...DEFAULT_POSITIONS]);
       setMounted(true);
     };
 
     loadLayout();
-  }, [isAuthenticated, authFetch]);
+  }, [isAuthenticated, authFetch, isEditingLayout]);
 
   // 保存布局（防抖，仅登录用户保存到数据库）
   useEffect(() => {
     if (!mounted || positions.length === 0 || !isAuthenticated) {
+      return;
+    }
+
+    // 如果在编辑默认布局模式，不自动保存
+    if (isEditingLayout) {
       return;
     }
     
@@ -280,7 +318,28 @@ export function DashboardContent() {
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [positions, mounted, isAuthenticated, authFetch]);
+  }, [positions, mounted, isAuthenticated, authFetch, isEditingLayout]);
+
+  // 保存为默认布局（仅管理员可用）
+  const handleSaveAsDefault = useCallback(async () => {
+    if (!isAuthenticated) return;
+    
+    setSavingDefault(true);
+    try {
+      await authFetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'default_layout', value: positions }),
+      });
+      alert('默认布局已保存！');
+      setIsEditingLayout(false);
+    } catch (e) {
+      console.error('保存默认布局失败:', e);
+      alert('保存失败，请重试');
+    } finally {
+      setSavingDefault(false);
+    }
+  }, [positions, isAuthenticated, authFetch]);
 
   // 更新位置
   const handlePositionChange = useCallback((id: string, x: number, y: number, width: number, height: number) => {
@@ -301,12 +360,12 @@ export function DashboardContent() {
   const handleReset = useCallback(async () => {
     if (!isAuthenticated) return;
     
-    setPositions(defaultPositions);
+    setPositions([...DEFAULT_POSITIONS]);
     try {
       await authFetch('/api/layout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layoutData: defaultPositions }),
+        body: JSON.stringify({ layoutData: DEFAULT_POSITIONS }),
       });
     } catch (e) {
       console.error('重置布局失败:', e);
@@ -373,13 +432,53 @@ export function DashboardContent() {
           
           {/* 右侧操作 */}
           <div className="flex items-center gap-2 ml-auto">
-            <a
-              href="/admin"
-              className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
-            >
-              <Sparkles className="w-4 h-4" />
-              管理后台
-            </a>
+            {isEditingLayout ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (confirm('取消编辑？当前修改将不会保存。')) {
+                      setIsEditingLayout(false);
+                    }
+                  }}
+                >
+                  取消
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleSaveAsDefault}
+                  disabled={savingDefault}
+                >
+                  <Save className="w-4 h-4 mr-1" />
+                  {savingDefault ? '保存中...' : '保存为默认布局'}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (isAuthenticated) {
+                      setIsEditingLayout(true);
+                    } else {
+                      alert('请先登录');
+                    }
+                  }}
+                >
+                  <Edit3 className="w-4 h-4 mr-1" />
+                  编辑默认布局
+                </Button>
+                <a
+                  href="/admin"
+                  className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  管理后台
+                </a>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -396,7 +495,7 @@ export function DashboardContent() {
             position={position}
             onPositionChange={handlePositionChange}
             onBringToFront={handleBringToFront}
-            isDraggable={isAuthenticated}
+            isDraggable={isAuthenticated || isEditingLayout}
           >
             {position.id === 'today-goals' && <TodayGoals />}
             {position.id === 'quick-tools' && <QuickTools />}
