@@ -26,7 +26,7 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include', // 确保发送和接收 cookie
+        credentials: 'include',
         body: JSON.stringify({ email, password }),
       });
 
@@ -38,6 +38,12 @@ export default function LoginPage() {
         return;
       }
 
+      // 保存 token 到 localStorage（主要存储方式）
+      if (data.token) {
+        localStorage.setItem('auth_token', data.token);
+        localStorage.setItem('auth_user', JSON.stringify(data.user));
+      }
+
       // 登录成功，显示提示后跳转
       setSuccess(true);
       setLoading(false);
@@ -47,6 +53,7 @@ export default function LoginPage() {
         window.location.href = '/admin';
       }, 500);
     } catch (err) {
+      console.error('Login error:', err);
       setError('网络错误，请重试');
       setLoading(false);
     }

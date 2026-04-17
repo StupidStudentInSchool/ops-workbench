@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
 
     // 生成 token
     const token = generateToken();
+    const fullToken = `${user.id}_${token}`;
 
     const response = NextResponse.json({ 
       success: true, 
@@ -55,19 +56,15 @@ export async function POST(request: NextRequest) {
         name: user.name,
         role: user.role 
       },
-      token: `${user.id}_${token}`,
+      token: fullToken,
       isAdmin: user.role === 'admin',
     });
-    
-    // 开发环境下不使用 secure 模式
-    const isSecure = request.headers.get('x-forwarded-proto') === 'https' || 
-                     request.nextUrl.protocol === 'https:';
-    
-    // 在开发环境使用更宽松的 cookie 设置
-    response.cookies.set('token', `${user.id}_${token}`, {
+
+    // 设置 HTTP-only cookie
+    // 不设置 Secure，让浏览器根据当前页面自动处理
+    response.cookies.set('token', fullToken, {
       httpOnly: true,
-      secure: isSecure,
-      sameSite: isSecure ? 'lax' : 'none',
+      sameSite: 'lax',
       maxAge: 60 * 60 * 24 * 7,
       path: '/',
     });

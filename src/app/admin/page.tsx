@@ -190,9 +190,9 @@ const emptySkill: Skill = {
 
 // 带认证的 fetch 函数
 const authFetch = async (url: string, options: RequestInit = {}) => {
-  // 从 cookie 获取 token
-  const token = typeof document !== 'undefined'
-    ? document.cookie.split('; ').find(row => row.startsWith('token='))?.split('=')[1]
+  // 从 localStorage 获取 token
+  const token = typeof localStorage !== 'undefined'
+    ? localStorage.getItem('auth_token')
     : null;
   const headers = new Headers(options.headers as HeadersInit | undefined);
   
@@ -236,14 +236,28 @@ export default function AdminPage() {
   // 登录状态
   const [checkingAuth, setCheckingAuth] = useState(true);
 
-  // 检查登录状态
+  // 检查登录状态 - 使用 localStorage
   useEffect(() => {
     const checkAuth = async () => {
       try {
+        // 优先检查 localStorage
+        const localToken = localStorage.getItem('auth_token');
+        const localUser = localStorage.getItem('auth_user');
+        
+        if (localToken && localUser) {
+          // 使用 localStorage 中的数据
+          const user = JSON.parse(localUser);
+          setCheckingAuth(false);
+          loadAll();
+          return;
+        }
+        
+        // 如果 localStorage 没有，尝试检查 cookie
         const res = await fetch('/api/auth/check', {
-          credentials: 'include', // 确保发送 cookie
+          credentials: 'include',
         });
         const data = await res.json();
+        
         if (!data.authenticated) {
           router.push('/admin/login');
           return;
@@ -252,6 +266,7 @@ export default function AdminPage() {
         setCheckingAuth(false);
         loadAll();
       } catch (e) {
+        console.error('CheckAuth error:', e);
         router.push('/admin/login');
       }
     };
@@ -309,6 +324,11 @@ export default function AdminPage() {
 
   // 登出
   const handleLogout = async () => {
+    // 清除 localStorage
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('auth_user');
+    
+    // 清除 cookie
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     router.push('/admin/login');
   };
