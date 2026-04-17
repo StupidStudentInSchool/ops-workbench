@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Mic, Square, Pause, Play, Loader2, Upload, WifiOff } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface AudioRecorderProps {
   meetingId: string;
@@ -189,7 +190,7 @@ export function AudioRecorder({ meetingId, onRecordingComplete, onTranscriptUpda
           formData.append('file', audioBlob, `recording_${Date.now()}.webm`);
           formData.append('meetingId', meetingId);
 
-          const response = await fetch('/api/upload-audio', {
+          const response = await authFetch('/api/upload-audio', {
             method: 'POST',
             body: formData,
           });

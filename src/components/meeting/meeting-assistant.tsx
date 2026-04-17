@@ -13,6 +13,7 @@ import {
 import { AudioRecorder } from './audio-recorder';
 import { AudioPlayer } from './audio-player';
 import { cn } from '@/lib/utils';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface TranscriptSegment {
   speaker: string;
@@ -57,7 +58,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
   // Fetch meetings list
   const fetchMeetings = useCallback(async () => {
     try {
-      const response = await fetch('/api/meeting?limit=20');
+      const response = await authFetch('/api/meeting?limit=20');
       const result = await response.json();
       if (result.data) {
         setMeetings(result.data);
@@ -74,7 +75,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
   // Create new meeting
   const createMeeting = useCallback(async () => {
     try {
-      const response = await fetch('/api/meeting', {
+      const response = await authFetch('/api/meeting', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: title || '未命名会议' }),
@@ -98,7 +99,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
     try {
       // Step 1: Transcribe
       setProcessingStep('正在转写音频...');
-      const transcribeResponse = await fetch(`/api/meeting/${meeting.id}/transcribe`, {
+      const transcribeResponse = await authFetch(`/api/meeting/${meeting.id}/transcribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ audio_url: audioUrl }),
@@ -116,7 +117,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
 
       // Step 2: Speaker diarization
       setProcessingStep('正在识别说话者...');
-      const diarizeResponse = await fetch(`/api/meeting/${meeting.id}/diarize`, {
+      const diarizeResponse = await authFetch(`/api/meeting/${meeting.id}/diarize`, {
         method: 'POST',
       });
       const diarizeResult = await diarizeResponse.json();
@@ -128,7 +129,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
 
       // Step 3: Generate summary
       setProcessingStep('正在生成会议纪要...');
-      const summarizeResponse = await fetch(`/api/meeting/${meeting.id}/summarize`, {
+      const summarizeResponse = await authFetch(`/api/meeting/${meeting.id}/summarize`, {
         method: 'POST',
       });
       const summarizeResult = await summarizeResponse.json();
@@ -142,7 +143,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
       }
 
       // Refresh meeting data
-      const meetingResponse = await fetch(`/api/meeting/${meeting.id}`);
+      const meetingResponse = await authFetch(`/api/meeting/${meeting.id}`);
       const meetingResult = await meetingResponse.json();
       if (meetingResult.data) {
         setMeeting(meetingResult.data);
@@ -162,7 +163,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
   // Load existing meeting
   const loadMeeting = useCallback(async (id: string) => {
     try {
-      const response = await fetch(`/api/meeting/${id}`);
+      const response = await authFetch(`/api/meeting/${id}`);
       const result = await response.json();
       if (result.data) {
         setMeeting(result.data);
@@ -179,7 +180,7 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
     if (!confirm('确定要删除这个会议记录吗？')) return;
     
     try {
-      await fetch(`/api/meeting/${id}`, { method: 'DELETE' });
+      await authFetch(`/api/meeting/${id}`, { method: 'DELETE' });
       setMeetings(prev => prev.filter(m => m.id !== id));
       if (meeting?.id === id) {
         setMeeting(null);
