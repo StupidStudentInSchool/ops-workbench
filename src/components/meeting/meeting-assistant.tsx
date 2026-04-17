@@ -107,7 +107,17 @@ export function MeetingAssistant({ onBack }: MeetingAssistantProps) {
       const transcribeResult = await transcribeResponse.json();
       
       if (!transcribeResult.success) {
-        throw new Error(transcribeResult.error || '转写失败，请检查音频文件是否有效');
+        // 解析 ASR 错误信息，提供更好的用户提示
+        const errorMsg = transcribeResult.error || '';
+        let userMessage = '转写失败，请检查音频文件是否有效';
+        
+        if (errorMsg.includes('no valid speech') || errorMsg.includes('silence')) {
+          userMessage = '音频中没有检测到语音内容。请确保：\n1. 麦克风正常工作\n2. 录音时有说话声音\n3. 环境不是过于安静';
+        } else if (errorMsg.includes('format') || errorMsg.includes('type')) {
+          userMessage = '音频格式不支持。请尝试使用 Chrome 浏览器重新录音。';
+        }
+        
+        throw new Error(userMessage);
       }
 
       // Check if transcript is empty

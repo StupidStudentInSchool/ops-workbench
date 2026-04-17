@@ -246,6 +246,9 @@ export function AudioRecorder({ meetingId, onRecordingComplete, onTranscriptUpda
             )}
             <span className="text-2xl font-mono font-bold">{formatDuration(duration)}</span>
           </div>
+          {!isRecording && (
+            <span className="text-xs text-muted-foreground">建议录音 10-30 秒</span>
+          )}
         </div>
 
         {/* Control buttons */}
