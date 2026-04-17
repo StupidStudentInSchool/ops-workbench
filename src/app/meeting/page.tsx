@@ -11,26 +11,12 @@ export default function MeetingPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
 
+  // 会议纪要功能不需要强制登录，已登录用户会有更好的体验
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      const confirmed = confirm('此功能需要登录后才能使用，是否前往登录？');
-      if (confirmed) {
-        router.push('/admin');
-      } else {
-        router.push('/');
-      }
-    }
-  }, [isAuthenticated, isLoading, router]);
+    // 可以在这里添加可选的用户信息提示，但不需要强制登录
+  }, [isAuthenticated, isLoading]);
 
   if (isLoading) {
-    return (
-      <div className="h-[calc(100vh-4rem)] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
     return (
       <div className="h-[calc(100vh-4rem)] flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
@@ -54,6 +40,11 @@ export default function MeetingPage() {
         <div className="flex-1">
           <h1 className="text-lg font-semibold">会议纪要</h1>
         </div>
+        {isAuthenticated && (
+          <span className="text-sm text-muted-foreground">
+            欢迎，{useAuth().user?.name || '用户'}
+          </span>
+        )}
       </header>
       
       {/* 主内容区 */}

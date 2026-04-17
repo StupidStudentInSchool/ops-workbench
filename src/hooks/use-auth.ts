@@ -22,8 +22,10 @@ export function useAuth() {
   // 检查登录状态
   const checkAuth = useCallback(async () => {
     try {
-      // 从 cookie 检查登录状态
-      const res = await fetch('/api/auth/check');
+      // 从 cookie 检查登录状态，确保发送 credentials
+      const res = await fetch('/api/auth/check', {
+        credentials: 'include',
+      });
       const json = await res.json();
       
       if (json.authenticated) {
@@ -77,21 +79,24 @@ export function useAuth() {
 
   // 获取带认证的 fetch
   const authFetch = useCallback(async (url: string, options: RequestInit = {}) => {
-    // 从 cookie 获取 token
-    const token = document.cookie
-      .split('; ')
-      .find(row => row.startsWith('token='))
-      ?.split('=')[1];
-    
     const headers = new Headers(options.headers as HeadersInit | undefined);
     
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
+    // 从 cookie 获取 token 并添加到 header
+    if (typeof document !== 'undefined') {
+      const token = document.cookie
+        .split('; ')
+        .find(row => row.startsWith('token='))
+        ?.split('=')[1];
+      
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
     }
 
     return fetch(url, {
       ...options,
       headers,
+      credentials: 'include',
     });
   }, []);
 
