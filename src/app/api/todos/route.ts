@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
-import { extractAuth, getUserFilter } from '@/lib/auth-helper';
+import { extractAuth } from '@/lib/auth-helper';
 
 // GET - 获取待办事项
 export async function GET(request: NextRequest) {
@@ -11,7 +11,6 @@ export async function GET(request: NextRequest) {
   
   // 获取认证信息
   const auth = await extractAuth(request);
-  const userFilter = getUserFilter(auth.userId, auth.isAdmin);
   
   let query = client
     .from('todos')
@@ -27,9 +26,10 @@ export async function GET(request: NextRequest) {
     query = query.eq('completed', completed === 'true');
   }
   
-  // 添加用户过滤条件（非管理员只能看自己的数据）
+  // 用户隔离：管理员可以看到所有数据，普通用户只看自己的数据或无归属数据
   if (!auth.isAdmin && auth.userId) {
-    query = query.eq('user_id', auth.userId);
+    // 普通用户可以看到自己的数据，以及没有归属的数据（user_id IS NULL）
+    query = query.or(`user_id.eq.${auth.userId},user_id.is.null`);
   }
   
   const { data, error } = await query;
@@ -57,11 +57,10 @@ export async function POST(request: NextRequest) {
   // 排除 id 字段，让数据库自动生成
   const { id, ...insertData } = body;
   
-  // 添加 user_id
-  const insertDataWithUser = {
-    ...insertData,
-    user_id: auth.userId,
-  };
+  // 管理员创建的数据不设置 user_id（全局数据），普通用户设置 user_id
+  const insertDataWithUser = auth.isAdmin 
+    ? insertData 
+    : { ...insertData, user_id: auth.userId };
   
   const { data, error } = await client
     .from('todos')
@@ -89,7 +88,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'ID is required' }, { status: 400 });
   }
   
-  // 非管理员只能修改自己的待办
+  // 非管理员只能修改自己的待办或无归属的待办
   if (!auth.isAdmin && auth.userId) {
     const { data: existing } = await client
       .from('todos')
@@ -97,7 +96,7 @@ export async function PUT(request: NextRequest) {
       .eq('id', id)
       .maybeSingle();
     
-    if (existing && existing.user_id !== auth.userId) {
+    if (existing && existing.user_id !== null && existing.user_id !== auth.userId) {
       return NextResponse.json({ error: '无权限修改此待办' }, { status: 403 });
     }
   }
@@ -134,7 +133,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'ID is required' }, { status: 400 });
   }
   
-  // 非管理员只能删除自己的待办
+  // 非管理员只能删除自己的待办或无归属的待办
   if (!auth.isAdmin && auth.userId) {
     const { data: existing } = await client
       .from('todos')
@@ -142,7 +141,7 @@ export async function DELETE(request: NextRequest) {
       .eq('id', parseInt(id))
       .maybeSingle();
     
-    if (existing && existing.user_id !== auth.userId) {
+    if (existing && existing.user_id !== null && existing.user_id !== auth.userId) {
       return NextResponse.json({ error: '无权限删除此待办' }, { status: 403 });
     }
   }

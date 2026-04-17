@@ -20,11 +20,15 @@ export async function GET(request: NextRequest) {
       .from('user_layouts')
       .select('layout_data');
     
-    // 管理员只看自己的布局
+    // 管理员可以看到所有布局（优先看自己的，如果没有就看无归属的）
     if (auth.isAdmin) {
-      query = query.eq('user_id', 0); // 使用特殊值标记管理员布局
+      // 管理员优先看无归属的布局（user_id IS NULL），这是全局默认布局
+      query = query.is('user_id', null).limit(1);
     } else if (auth.userId) {
-      query = query.eq('user_id', auth.userId);
+      // 普通用户优先看自己的布局，如果没有就看无归属的
+      query = query.or(`user_id.eq.${auth.userId},user_id.is.null`)
+        .order('user_id', { ascending: false }) // 优先返回有 user_id 的
+        .limit(1);
     }
     
     const { data, error } = await query.maybeSingle();
@@ -68,14 +72,21 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { layoutData } = body;
 
-    // 检查是否已存在布局
-    const userIdForLayout = auth.isAdmin ? 0 : auth.userId;
+    // 管理员保存无归属的布局（全局默认），普通用户保存自己的布局
+    const userIdForLayout = auth.isAdmin ? null : auth.userId;
     
-    const { data: existing } = await client
+    // 检查是否已存在布局
+    let existingQuery = client
       .from('user_layouts')
-      .select('id')
-      .eq('user_id', userIdForLayout)
-      .maybeSingle();
+      .select('id');
+    
+    if (userIdForLayout) {
+      existingQuery = existingQuery.eq('user_id', userIdForLayout);
+    } else {
+      existingQuery = existingQuery.is('user_id', null);
+    }
+    
+    const { data: existing } = await existingQuery.maybeSingle();
 
     let data, error;
 

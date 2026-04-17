@@ -25,9 +25,10 @@ export async function GET(request: NextRequest) {
     query = query.eq('parent_id', parseInt(parentId));
   }
   
-  // 非管理员只能看自己的计划
+  // 用户隔离：管理员可以看到所有数据，普通用户只看自己的数据或无归属数据
   if (!auth.isAdmin && auth.userId) {
-    query = query.eq('user_id', auth.userId);
+    // 普通用户可以看到自己的数据，以及没有归属的数据（user_id IS NULL）
+    query = query.or(`user_id.eq.${auth.userId},user_id.is.null`);
   }
   
   const { data, error } = await query;
@@ -65,43 +66,54 @@ export async function POST(request: NextRequest) {
   const today = new Date().toISOString().split('T')[0];
   const finalGoalDate = is_goal ? (goal_date || today) : null;
   
-  // 获取当前最大排序号
-  const { data: maxOrderData } = await client
+  // 获取当前最大排序号（根据用户过滤）
+  let orderQuery = client
     .from('plans')
     .select('sort_order')
-    .eq('level', level || 'week')
-    .order('sort_order', { ascending: false })
-    .limit(1);
+    .eq('level', level || 'week');
   
-  // 非管理员只能操作自己的数据
-  if (!auth.isAdmin && auth.userId) {
-    maxOrderData;
+  // 管理员可以看所有计划，普通用户只看自己的和无归属的
+  if (auth.isAdmin) {
+    // 管理员获取所有数据
+  } else if (auth.userId) {
+    orderQuery = orderQuery.or(`user_id.eq.${auth.userId},user_id.is.null`);
   }
+  
+  orderQuery = orderQuery.order('sort_order', { ascending: false }).limit(1);
+  
+  const { data: maxOrderData } = await orderQuery;
   
   const sortOrder = maxOrderData && maxOrderData.length > 0 
     ? (maxOrderData[0].sort_order || 0) + 1 
     : 0;
   
+  // 管理员创建的数据不设置 user_id（全局数据），普通用户设置 user_id
+  const insertData: Record<string, unknown> = {
+    title,
+    title_en,
+    description,
+    description_en,
+    level: level || 'week',
+    progress: progress || 0,
+    parent_id,
+    status: status || 'pending',
+    start_date: start_date || null,
+    end_date: end_date || null,
+    is_goal: is_goal || false,
+    goal_date: finalGoalDate,
+    sort_order: sortOrder,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  
+  // 只有普通用户才设置 user_id
+  if (!auth.isAdmin && auth.userId) {
+    insertData.user_id = auth.userId;
+  }
+  
   const { data, error } = await client
     .from('plans')
-    .insert({
-      title,
-      title_en,
-      description,
-      description_en,
-      level: level || 'week',
-      progress: progress || 0,
-      parent_id,
-      status: status || 'pending',
-      start_date: start_date || null,
-      end_date: end_date || null,
-      is_goal: is_goal || false,
-      goal_date: finalGoalDate,
-      sort_order: sortOrder,
-      user_id: auth.userId,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
+    .insert(insertData)
     .select()
     .single();
   
@@ -125,7 +137,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'ID is required' }, { status: 400 });
   }
   
-  // 非管理员只能修改自己的计划
+  // 非管理员只能修改自己的计划或无归属的计划
   if (!auth.isAdmin && auth.userId) {
     const { data: existing } = await client
       .from('plans')
@@ -133,7 +145,7 @@ export async function PUT(request: NextRequest) {
       .eq('id', id)
       .maybeSingle();
     
-    if (existing && existing.user_id !== auth.userId) {
+    if (existing && existing.user_id !== null && existing.user_id !== auth.userId) {
       return NextResponse.json({ error: '无权限修改此计划' }, { status: 403 });
     }
   }
@@ -185,7 +197,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'ID is required' }, { status: 400 });
   }
   
-  // 非管理员只能删除自己的计划
+  // 非管理员只能删除自己的计划或无归属的计划
   if (!auth.isAdmin && auth.userId) {
     const { data: existing } = await client
       .from('plans')
@@ -193,7 +205,7 @@ export async function DELETE(request: NextRequest) {
       .eq('id', parseInt(id))
       .maybeSingle();
     
-    if (existing && existing.user_id !== auth.userId) {
+    if (existing && existing.user_id !== null && existing.user_id !== auth.userId) {
       return NextResponse.json({ error: '无权限删除此计划' }, { status: 403 });
     }
   }
