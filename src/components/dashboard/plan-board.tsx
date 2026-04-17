@@ -218,8 +218,14 @@ export function PlanBoard() {
   }, []);
 
   useEffect(() => {
-    loadPlans();
-  }, [loadPlans]);
+    // 只有登录后才加载数据
+    if (isAuthenticated) {
+      loadPlans();
+    } else {
+      setPlans([]);
+      setLoading(false);
+    }
+  }, [isAuthenticated, loadPlans]);
 
   // 监听计划数据变更事件（来自其他组件）
   useEffect(() => {

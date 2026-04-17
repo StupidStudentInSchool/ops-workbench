@@ -125,8 +125,16 @@ export function TodayGoals() {
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    // 只有登录后才加载数据
+    if (isAuthenticated) {
+      loadData();
+    } else {
+      // 未登录时清空数据
+      setAllTodos([]);
+      setPlanGoals([]);
+      setLoading(false);
+    }
+  }, [isAuthenticated, loadData]);
 
   // 监听计划数据变更事件
   useEffect(() => {
