@@ -1,24 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { LLMClient, Config, HeaderUtils } from 'coze-coding-dev-sdk';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
+import { extractAuth } from '@/lib/auth-helper';
 
 // POST - Generate meeting summary
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // Verify authentication
+  const auth = await extractAuth(request);
+  if (!auth.userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const { id } = await params;
   const client = getSupabaseClient();
 
   // Get meeting with transcript
   const { data: meeting, error: fetchError } = await client
     .from('meetings')
-    .select('id, transcript, title')
+    .select('id, user_id, transcript, title')
     .eq('id', id)
     .single();
 
   if (fetchError || !meeting) {
     return NextResponse.json({ error: 'Meeting not found' }, { status: 404 });
+  }
+
+  // Verify meeting belongs to current user
+  if (meeting.user_id !== auth.userId) {
+    return NextResponse.json({ error: 'Unauthorized access to this meeting' }, { status: 403 });
   }
 
   const transcript = meeting.transcript as Array<{ speaker: string; text: string; start_time: number }>;

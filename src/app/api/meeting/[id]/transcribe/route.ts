@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ASRClient, Config, HeaderUtils } from 'coze-coding-dev-sdk';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
+import { extractAuth } from '@/lib/auth-helper';
 
 // POST - Transcribe audio for a meeting
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // Verify authentication
+  const auth = await extractAuth(request);
+  if (!auth.userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const { id } = await params;
   const body = await request.json();
   const { audio_url } = body;
@@ -15,16 +22,21 @@ export async function POST(
     return NextResponse.json({ error: 'Audio URL is required' }, { status: 400 });
   }
 
-  // Get meeting to verify it exists
+  // Get meeting to verify it exists and belongs to current user
   const client = getSupabaseClient();
   const { data: meeting, error: fetchError } = await client
     .from('meetings')
-    .select('id')
+    .select('id, user_id')
     .eq('id', id)
     .single();
 
   if (fetchError || !meeting) {
     return NextResponse.json({ error: 'Meeting not found' }, { status: 404 });
+  }
+
+  // Verify meeting belongs to current user
+  if (meeting.user_id !== auth.userId) {
+    return NextResponse.json({ error: 'Unauthorized access to this meeting' }, { status: 403 });
   }
 
   // Update status to transcribing

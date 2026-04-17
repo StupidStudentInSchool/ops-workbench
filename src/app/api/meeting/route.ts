@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
+import { extractAuth } from '@/lib/auth-helper';
 
 // GET - List all meetings
 export async function GET(request: NextRequest) {
@@ -8,6 +9,9 @@ export async function GET(request: NextRequest) {
   const limit = parseInt(searchParams.get('limit') || '50');
   const offset = parseInt(searchParams.get('offset') || '0');
 
+  // 获取认证信息
+  const auth = await extractAuth(request);
+  
   const client = getSupabaseClient();
   
   let query = client
@@ -18,6 +22,16 @@ export async function GET(request: NextRequest) {
 
   if (status) {
     query = query.eq('status', status);
+  }
+  
+  // 数据隔离：用户只能看到自己的会议记录
+  if (auth.userId) {
+    query = query.eq('user_id', auth.userId);
+  } else if (auth.isAdmin) {
+    query = query.eq('user_id', auth.userId || 0);
+  } else {
+    // 未登录用户看不到任何数据
+    return NextResponse.json({ data: [] });
   }
 
   const { data, error } = await query;
@@ -31,6 +45,14 @@ export async function GET(request: NextRequest) {
 
 // POST - Create a new meeting
 export async function POST(request: NextRequest) {
+  // 获取认证信息
+  const auth = await extractAuth(request);
+  
+  // 未登录不能创建会议
+  if (!auth.userId && !auth.isAdmin) {
+    return NextResponse.json({ error: '请先登录' }, { status: 401 });
+  }
+  
   const body = await request.json();
   const { title, date, participants, tags } = body;
 
@@ -47,6 +69,7 @@ export async function POST(request: NextRequest) {
       transcript: [],
       topics: [],
       action_items: [],
+      user_id: auth.userId, // 关联用户
     })
     .select()
     .single();
