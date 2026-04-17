@@ -240,15 +240,15 @@ export default function AdminPage() {
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        const res = await fetch('/api/auth/check');
+        const res = await fetch('/api/auth/check', {
+          credentials: 'include', // 确保发送 cookie
+        });
         const data = await res.json();
         if (!data.authenticated) {
           router.push('/admin/login');
           return;
         }
         
-        setCheckingAuth(false);
-        loadAll();
         setCheckingAuth(false);
         loadAll();
       } catch (e) {
@@ -309,16 +309,17 @@ export default function AdminPage() {
 
   // 登出
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     router.push('/admin/login');
   };
 
   const loadAll = async () => {
+    const fetchOptions = { credentials: 'include' as RequestCredentials };
     const [projRes, toolRes, skillRes, configRes] = await Promise.all([
-      fetch('/api/projects'),
-      fetch('/api/tools'),
-      fetch('/api/skills'),
-      fetch('/api/config'),
+      fetch('/api/projects', fetchOptions),
+      fetch('/api/tools', fetchOptions),
+      fetch('/api/skills', fetchOptions),
+      fetch('/api/config', fetchOptions),
     ]);
     
     const [projJson, toolJson, skillJson, configJson] = await Promise.all([
