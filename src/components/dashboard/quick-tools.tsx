@@ -49,6 +49,14 @@ const builtInTools: Tool[] = [
     url: '/contracts',
     description: '常用合同管理',
   },
+  {
+    id: -5,
+    name: '退休计划',
+    name_en: 'FIRE Planner',
+    icon: '🔥',
+    url: '/fire',
+    description: '提前退休目标计划器',
+  },
 ];
 
 // 工具卡片尺寸（固定）
