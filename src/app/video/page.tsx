@@ -1,0 +1,333 @@
+'use client';
+
+import { useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import {
+  ArrowLeft,
+  Search,
+  Download,
+  Loader2,
+  Film,
+  AlertCircle,
+  Music,
+} from 'lucide-react';
+
+interface VideoInfo {
+  title: string;
+  author: string;
+  platform: string;
+  cover: string;
+  videoUrl: string;
+  audioUrl?: string;
+}
+
+interface HistoryItem extends VideoInfo {
+  id: string;
+  originalUrl: string;
+  timestamp: number;
+}
+
+const PLATFORM_NAMES: Record<string, string> = {
+  douyin: '抖音',
+  kuaishou: '快手',
+  xiaohongshu: '小红书',
+  bilibili: 'B站',
+  weibo: '微博',
+  pipix: '皮皮虾',
+};
+
+export default function VideoPage() {
+  const router = useRouter();
+  const [url, setUrl] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [history, setHistory] = useState<HistoryItem[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const saved = localStorage.getItem('video_history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // 解析链接
+  const handleParse = useCallback(async () => {
+    if (!url.trim()) return;
+
+    setParsing(true);
+    setError(null);
+    setVideoInfo(null);
+
+    try {
+      const resp = await fetch('/api/video/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim() }),
+      });
+
+      const result = await resp.json();
+
+      if (!result.success) {
+        setError(result.error || '解析失败');
+        return;
+      }
+
+      setVideoInfo(result.data);
+
+      // 保存到历史记录
+      const historyItem: HistoryItem = {
+        id: Date.now().toString(),
+        ...result.data,
+        originalUrl: url.trim(),
+        timestamp: Date.now(),
+      };
+      const newHistory = [historyItem, ...history.slice(0, 19)];
+      setHistory(newHistory);
+      localStorage.setItem('video_history', JSON.stringify(newHistory));
+    } catch {
+      setError('网络请求失败，请稍后重试');
+    } finally {
+      setParsing(false);
+    }
+  }, [url, history]);
+
+  // 下载视频
+  const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
+    setDownloading(true);
+    try {
+      // 通过后端代理下载（解决跨域）
+      const proxyUrl = `/api/video/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(title)}`;
+      const response = await fetch(proxyUrl);
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({ error: '下载失败' }));
+        throw new Error(errData.error || '下载失败');
+      }
+
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = `${title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_')}${type === 'audio' ? '.mp3' : '.mp4'}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '下载失败');
+    } finally {
+      setDownloading(false);
+    }
+  }, []);
+
+  // 从历史记录加载
+  const loadFromHistory = useCallback((item: HistoryItem) => {
+    setVideoInfo(item);
+    setUrl(item.originalUrl);
+    setError(null);
+  }, []);
+
+  // 删除历史记录
+  const deleteHistory = useCallback((id: string) => {
+    const newHistory = history.filter((h) => h.id !== id);
+    setHistory(newHistory);
+    localStorage.setItem('video_history', JSON.stringify(newHistory));
+  }, [history]);
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* 顶部导航 */}
+      <header className="border-b bg-background px-6 py-3 flex items-center gap-4 sticky top-0 z-10">
+        <Button variant="ghost" size="sm" onClick={() => router.push('/')} className="gap-1">
+          <ArrowLeft className="w-4 h-4" />
+          返回工作台
+        </Button>
+        <h1 className="text-lg font-semibold flex items-center gap-2">
+          <Film className="w-5 h-5" />
+          视频去水印
+        </h1>
+      </header>
+
+      <div className="max-w-3xl mx-auto p-6 space-y-6">
+        {/* 输入区域 */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">粘贴视频链接</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex gap-2">
+              <Input
+                placeholder="粘贴抖音、快手、小红书、B站等视频链接..."
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleParse();
+                }}
+                className="flex-1"
+              />
+              <Button onClick={handleParse} disabled={parsing || !url.trim()}>
+                {parsing ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Search className="w-4 h-4 mr-1" />}
+                解析
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(PLATFORM_NAMES).map(([key, name]) => (
+                <Badge key={key} variant="secondary" className="text-xs">
+                  {name}
+                </Badge>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 错误提示 */}
+        {error && (
+          <div className="flex items-center gap-2 p-4 border border-destructive/50 rounded-lg bg-destructive/5 text-sm text-destructive">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {error}
+          </div>
+        )}
+
+        {/* 解析结果 */}
+        {videoInfo && (
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">解析成功</CardTitle>
+                <Badge>{PLATFORM_NAMES[videoInfo.platform] || videoInfo.platform}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* 视频预览 */}
+              <div className="bg-black rounded-lg overflow-hidden aspect-video">
+                <video
+                  src={`/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&title=preview`}
+                  controls
+                  className="w-full h-full object-contain"
+                  poster={videoInfo.cover || undefined}
+                >
+                  您的浏览器不支持视频播放
+                </video>
+              </div>
+
+              {/* 视频信息 */}
+              <div className="space-y-1 text-sm">
+                <p className="font-medium">{videoInfo.title}</p>
+                <p className="text-muted-foreground">作者: {videoInfo.author}</p>
+              </div>
+
+              {/* 下载按钮 */}
+              <div className="flex gap-3">
+                <Button
+                  className="flex-1"
+                  onClick={() => handleDownload(videoInfo.videoUrl, videoInfo.title)}
+                  disabled={downloading}
+                >
+                  {downloading ? (
+                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                  ) : (
+                    <Download className="w-4 h-4 mr-2" />
+                  )}
+                  下载无水印视频
+                </Button>
+                {videoInfo.audioUrl && (
+                  <Button
+                    variant="outline"
+                    onClick={() => videoInfo.audioUrl && handleDownload(videoInfo.audioUrl, videoInfo.title, 'audio')}
+                    disabled={downloading}
+                  >
+                    <Music className="w-4 h-4 mr-2" />
+                    下载音频
+                  </Button>
+                )}
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                提示：视频直链有时效性，请尽快下载。如视频无法播放，请重新解析。
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 历史记录 */}
+        {history.length > 0 && (
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">历史记录</CardTitle>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs text-muted-foreground"
+                  onClick={() => {
+                    setHistory([]);
+                    localStorage.removeItem('video_history');
+                  }}
+                >
+                  清空
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2">
+                {history.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-3 p-2 rounded-md hover:bg-muted/50 group"
+                  >
+                    <Badge variant="secondary" className="text-xs shrink-0">
+                      {PLATFORM_NAMES[item.platform] || item.platform}
+                    </Badge>
+                    <button
+                      className="flex-1 text-sm text-left truncate hover:text-primary"
+                      onClick={() => loadFromHistory(item)}
+                    >
+                      {item.title}
+                    </button>
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {new Date(item.timestamp).toLocaleTimeString('zh-CN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 opacity-0 group-hover:opacity-100 shrink-0"
+                      onClick={() => deleteHistory(item.id)}
+                    >
+                      ×
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 使用说明 */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">使用说明</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground space-y-2">
+            <p>1. 在抖音、快手等平台找到视频，点击分享复制链接</p>
+            <p>2. 将链接粘贴到上方输入框，点击解析</p>
+            <p>3. 解析成功后即可预览和下载无水印视频</p>
+            <div className="mt-3 pt-3 border-t text-xs">
+              <p>本工具仅解析公开视频的原始地址，不修改视频内容。请尊重原创者权益，仅供个人学习使用。</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

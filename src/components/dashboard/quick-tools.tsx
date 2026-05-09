@@ -57,6 +57,14 @@ const builtInTools: Tool[] = [
     url: '/fire',
     description: '提前退休目标计划器',
   },
+  {
+    id: -6,
+    name: '视频去水印',
+    name_en: 'Video Downloader',
+    icon: '🎬',
+    url: '/video',
+    description: '解析下载无水印视频',
+  },
 ];
 
 // 工具卡片尺寸（固定）
