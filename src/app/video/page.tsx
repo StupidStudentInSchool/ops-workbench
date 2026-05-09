@@ -137,7 +137,16 @@ export default function VideoPage() {
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({ error: '下载失败' }));
-        throw new Error(errData.error || '下载失败');
+        // 如果代理下载失败，提示用户在浏览器中直接打开链接
+        const errMsg = errData.error || '下载失败';
+        if (errMsg.includes('403') || errMsg.includes('防盗链') || errMsg.includes('时效')) {
+          const openDirect = confirm(`${errMsg}\n\n是否尝试在浏览器新标签页中直接打开视频链接？（部分平台可直接下载）`);
+          if (openDirect) {
+            window.open(videoUrl, '_blank');
+          }
+          return;
+        }
+        throw new Error(errMsg);
       }
 
       const blob = await response.blob();
