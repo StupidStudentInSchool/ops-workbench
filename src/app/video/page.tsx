@@ -56,7 +56,6 @@ export default function VideoPage() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [url, setUrl] = useState('');
   const [parsing, setParsing] = useState(false);
-  const [downloading, setDownloading] = useState(false);
   const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -143,35 +142,26 @@ export default function VideoPage() {
     return url;
   }, [videoInfo]);
 
-  // 下载视频
-  const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
-    setDownloading(true);
-    try {
-      // 通过后端代理下载（优先使用缓存）
-      const proxyUrl = getProxyUrl('download') + `&title=${encodeURIComponent(title)}`;
-      const response = await authFetch(proxyUrl);
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({ error: '下载失败' }));
-        throw new Error(errData.error || '下载失败');
-      }
-
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `${title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_')}${type === 'audio' ? '.mp3' : '.mp4'}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '下载失败，请重新解析后再试');
-    } finally {
-      setDownloading(false);
+  // 下载视频（直接导航方式，避免大文件blob内存问题）
+  const handleDownload = useCallback((videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
+    if (!videoInfo) return;
+    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
+    const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
+    let proxyUrl = `/api/video/download?mode=download&type=${type}`;
+    if (cacheKey) {
+      proxyUrl += `&cacheKey=${encodeURIComponent(cacheKey)}`;
     }
-  }, []);
+    if (videoUrl) {
+      proxyUrl += `&url=${encodeURIComponent(videoUrl)}`;
+    }
+    proxyUrl += `&title=${encodeURIComponent(title)}`;
+    if (token) {
+      proxyUrl += `&token=${encodeURIComponent(token)}`;
+    }
+
+    // 使用 window.open 直接触发下载（后端返回 Content-Disposition: attachment）
+    window.open(proxyUrl, '_blank');
+  }, [videoInfo]);
 
   // 从历史记录加载
   const loadFromHistory = useCallback((item: HistoryItem) => {
@@ -319,20 +309,14 @@ export default function VideoPage() {
                 <Button
                   className="flex-1"
                   onClick={() => handleDownload(videoInfo.videoUrl, videoInfo.title)}
-                  disabled={downloading}
                 >
-                  {downloading ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <Download className="w-4 h-4 mr-2" />
-                  )}
+                  <Download className="w-4 h-4 mr-2" />
                   下载无水印视频
                 </Button>
                 {videoInfo.audioUrl && (
                   <Button
                     variant="outline"
                     onClick={() => videoInfo.audioUrl && handleDownload(videoInfo.audioUrl, videoInfo.title, 'audio')}
-                    disabled={downloading}
                   >
                     <Music className="w-4 h-4 mr-2" />
                     下载音频

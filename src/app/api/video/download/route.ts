@@ -105,11 +105,35 @@ export async function GET(request: NextRequest) {
   const title = searchParams.get('title') || 'video';
   const mode = searchParams.get('mode') || 'download';
   const cacheKey = searchParams.get('cacheKey');
+  const mediaType = searchParams.get('type') || 'video';
 
-  // 下载模式必须登录
+  // 下载模式必须登录（支持 Authorization header 或 token 查询参数）
   if (mode === 'download') {
+    let userId: number | string | null = null;
+
+    // 优先从 Authorization header 获取
     const auth = await extractAuth(request);
-    if (!auth.userId) {
+    userId = auth.userId;
+
+    // 如果 header 中没有，尝试从 URL 查询参数获取 token
+    if (!userId) {
+      const queryToken = searchParams.get('token');
+      if (queryToken) {
+        try {
+          const { createClient } = await import('@supabase/supabase-js');
+          const supabase = createClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL!,
+            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+          );
+          const { data } = await supabase.auth.getUser(queryToken);
+          userId = data.user?.id || null;
+        } catch {
+          // token 解析失败
+        }
+      }
+    }
+
+    if (!userId) {
       return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
     }
   }
@@ -182,7 +206,10 @@ export async function GET(request: NextRequest) {
     // 下载模式：触发浏览器下载
     if (mode === 'download') {
       const safeTitle = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_');
-      headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(safeTitle)}.mp4`;
+      const ext = mediaType === 'audio' ? 'mp3' : 'mp4';
+      const downloadContentType = mediaType === 'audio' ? 'audio/mpeg' : 'video/mp4';
+      headers['Content-Type'] = downloadContentType;
+      headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(safeTitle)}.${ext}`;
     }
 
     return new NextResponse(videoStream, { status: 200, headers });
