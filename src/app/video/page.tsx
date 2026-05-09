@@ -128,14 +128,19 @@ export default function VideoPage() {
     }
   }, [url, loadHistory]);
 
-  // 获取代理URL（优先使用缓存）
+  // 获取代理URL（优先使用缓存，同时带上videoUrl作为fallback）
   const getProxyUrl = useCallback((mode: 'preview' | 'download') => {
     if (!videoInfo) return '';
     const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
+    let url = `/api/video/download?mode=${mode}`;
     if (cacheKey) {
-      return `/api/video/download?cacheKey=${encodeURIComponent(cacheKey)}&mode=${mode}`;
+      url += `&cacheKey=${encodeURIComponent(cacheKey)}`;
     }
-    return `/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&mode=${mode}`;
+    // 始终带上videoUrl作为fallback
+    if (videoInfo.videoUrl) {
+      url += `&url=${encodeURIComponent(videoInfo.videoUrl)}`;
+    }
+    return url;
   }, [videoInfo]);
 
   // 下载视频
