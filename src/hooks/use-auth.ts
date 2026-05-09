@@ -88,13 +88,14 @@ export function useAuth() {
     if (!authState.isAuthenticated) {
       const confirmed = confirm('此功能需要登录后才能使用，是否前往登录？');
       if (confirmed) {
-        router.push('/admin');
+        // 触发自定义事件，让 dashboard 打开登录弹窗
+        window.dispatchEvent(new CustomEvent('open-login-dialog'));
       }
       return;
     }
     
     await action();
-  }, [authState.isAuthenticated, authState.isLoading, router]);
+  }, [authState.isAuthenticated, authState.isLoading]);
 
   // 获取带认证的 fetch
   const authFetch = useCallback(async (url: string, options: RequestInit = {}) => {

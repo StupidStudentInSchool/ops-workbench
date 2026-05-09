@@ -7,11 +7,13 @@ import { TodayGoals } from './today-goals';
 import { QuickTools } from './quick-tools';
 import { HotFocus } from './hot-focus';
 import { PlanBoard } from './plan-board';
-import { GripVertical, Calendar, Sparkles, Save, Edit3 } from 'lucide-react';
+import { GripVertical, Calendar, Sparkles, Save, Edit3, LogIn, LogOut, User } from 'lucide-react';
 import { authFetch } from '@/lib/auth-fetch';
 import { useAuth } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 
 interface WidgetPosition {
   id: string;
@@ -212,8 +214,56 @@ export function DashboardContent() {
   const [isEditingLayout, setIsEditingLayout] = useState(false); // 是否在编辑默认布局模式
   const [savingDefault, setSavingDefault] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { isAuthenticated, isAdmin, authFetch } = useAuth();
+  const { isAuthenticated, isAdmin, authFetch, user, checkAuth } = useAuth();
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [showLoginDialog, setShowLoginDialog] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  const handleLogin = async () => {
+    setLoginLoading(true);
+    setLoginError('');
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+      const json = await res.json();
+      if (json.success && json.token) {
+        localStorage.setItem('auth_token', json.token);
+        localStorage.setItem('auth_user', JSON.stringify(json.user));
+        setShowLoginDialog(false);
+        setLoginEmail('');
+        setLoginPassword('');
+        checkAuth();
+      } else {
+        setLoginError(json.error || '登录失败');
+      }
+    } catch {
+      setLoginError('网络错误，请重试');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {}
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('auth_user');
+    checkAuth();
+  };
+
+  // 监听打开登录弹窗事件
+  useEffect(() => {
+    const handleOpenLogin = () => setShowLoginDialog(true);
+    window.addEventListener('open-login-dialog', handleOpenLogin);
+    return () => window.removeEventListener('open-login-dialog', handleOpenLogin);
+  }, []);
 
   // 加载工作台配置
   useEffect(() => {
@@ -478,6 +528,30 @@ export function DashboardContent() {
                     管理后台
                   </a>
                 )}
+                {isAuthenticated ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground flex items-center gap-1">
+                      <User className="w-3.5 h-3.5" />
+                      {user?.name || user?.email}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleLogout}
+                    >
+                      <LogOut className="w-4 h-4 mr-1" />
+                      退出
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    onClick={() => setShowLoginDialog(true)}
+                  >
+                    <LogIn className="w-4 h-4 mr-1" />
+                    登录
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -505,6 +579,49 @@ export function DashboardContent() {
           </DraggableWidget>
         ))}
       </div>
+
+      {/* 登录弹窗 */}
+      <Dialog open={showLoginDialog} onOpenChange={setShowLoginDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>登录工作台</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-2">
+            {loginError && (
+              <div className="text-sm text-red-500 bg-red-50 dark:bg-red-950/20 p-2 rounded">
+                {loginError}
+              </div>
+            )}
+            <div className="space-y-2">
+              <label className="text-sm font-medium">邮箱</label>
+              <Input
+                type="email"
+                placeholder="请输入邮箱"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">密码</label>
+              <Input
+                type="password"
+                placeholder="请输入密码"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={handleLogin}
+              disabled={loginLoading}
+            >
+              {loginLoading ? '登录中...' : '登录'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
