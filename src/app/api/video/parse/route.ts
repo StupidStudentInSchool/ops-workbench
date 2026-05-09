@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseVideoUrl } from '@/lib/video-parsers';
+import { extractAuth } from '@/lib/auth-helper';
 
 // POST - 解析视频链接
 export async function POST(request: NextRequest) {
   try {
+    // 验证登录状态
+    const auth = await extractAuth(request);
+    if (!auth.userId) {
+      return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
+    }
+
     const body = await request.json();
     const { url } = body;
 

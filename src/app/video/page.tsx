@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import {
   ArrowLeft,
   Search,
@@ -14,6 +16,7 @@ import {
   Film,
   AlertCircle,
   Music,
+  LogIn,
 } from 'lucide-react';
 
 interface VideoInfo {
@@ -42,6 +45,7 @@ const PLATFORM_NAMES: Record<string, string> = {
 
 export default function VideoPage() {
   const router = useRouter();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [url, setUrl] = useState('');
   const [parsing, setParsing] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -66,7 +70,7 @@ export default function VideoPage() {
     setVideoInfo(null);
 
     try {
-      const resp = await fetch('/api/video/parse', {
+      const resp = await authFetch('/api/video/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: url.trim() }),
@@ -155,6 +159,39 @@ export default function VideoPage() {
     localStorage.setItem('video_history', JSON.stringify(newHistory));
   }, [history]);
 
+  // 未登录时显示登录提示
+  if (!authLoading && !isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-background">
+        <header className="border-b bg-background px-6 py-3 flex items-center gap-4 sticky top-0 z-10">
+          <Button variant="ghost" size="sm" onClick={() => router.push('/')} className="gap-1">
+            <ArrowLeft className="w-4 h-4" />
+            返回工作台
+          </Button>
+          <h1 className="text-lg font-semibold flex items-center gap-2">
+            <Film className="w-5 h-5" />
+            视频去水印
+          </h1>
+        </header>
+        <div className="flex flex-col items-center justify-center py-24 space-y-4">
+          <LogIn className="w-12 h-12 text-muted-foreground" />
+          <h2 className="text-xl font-semibold">请先登录</h2>
+          <p className="text-muted-foreground text-sm">视频去水印功能需要登录后才能使用</p>
+          <Button onClick={() => router.push('/?login=true')}>前往登录</Button>
+        </div>
+      </div>
+    );
+  }
+
+  // 正在检查登录状态
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background">
       {/* 顶部导航 */}
@@ -175,7 +212,6 @@ export default function VideoPage() {
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               粘贴视频链接
-              <Badge variant="secondary" className="text-xs font-normal">免登录</Badge>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">

@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractAuth } from '@/lib/auth-helper';
 
 // GET - 代理下载视频（解决跨域问题）
 export async function GET(request: NextRequest) {
+  // 验证登录状态
+  const auth = await extractAuth(request);
+  if (!auth.userId) {
+    return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
+  }
+
   const { searchParams } = new URL(request.url);
   const videoUrl = searchParams.get('url');
   const title = searchParams.get('title') || 'video';
