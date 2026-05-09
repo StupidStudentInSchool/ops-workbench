@@ -72,9 +72,22 @@ export default function VideoPage() {
         body: JSON.stringify({ url: url.trim() }),
       });
 
-      const result = await resp.json();
+      // 先检查响应是否为空或非 JSON
+      const text = await resp.text();
+      if (!text || text.trim().length === 0) {
+        setError('服务器返回空响应，请稍后重试');
+        return;
+      }
 
-      if (!result.success) {
+      let result: { success?: boolean; data?: VideoInfo; error?: string };
+      try {
+        result = JSON.parse(text);
+      } catch {
+        setError('服务器响应异常，请稍后重试');
+        return;
+      }
+
+      if (!result.success || !result.data) {
         setError(result.error || '解析失败');
         return;
       }

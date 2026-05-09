@@ -36,11 +36,11 @@ async function followRedirect(url: string, headers?: Record<string, string>): Pr
     const resp = await fetch(url, {
       headers: headers || MOBILE_HEADERS,
       redirect: 'follow',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(15000),
     });
     return resp.url;
   } catch {
-    return url;
+    throw new Error('无法访问该链接，请检查链接是否正确或网络是否可用');
   }
 }
 
@@ -51,8 +51,21 @@ async function fetchHtml(url: string, headers?: Record<string, string>): Promise
     redirect: 'follow',
     signal: AbortSignal.timeout(15000),
   });
-  if (!resp.ok) throw new Error(`请求失败: ${resp.status}`);
+  if (!resp.ok) throw new Error(`页面请求失败 (${resp.status})，请稍后重试`);
   return resp.text();
+}
+
+// 安全解析 JSON，防止非 JSON 响应导致崩溃
+async function safeJsonParse(resp: Response): Promise<unknown> {
+  const text = await resp.text();
+  if (!text || text.trim().length === 0) {
+    throw new Error('服务器返回空响应，可能是网络限制或平台反爬');
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('平台返回了非预期格式的响应，可能接口已变更或被限制访问');
+  }
 }
 
 // ─── 抖音 ────────────────────────────────────────
@@ -69,38 +82,78 @@ const douyinParser: PlatformParser = {
     
     // 从 URL 中提取视频 ID
     const idMatch = realUrl.match(/\/video\/(\d+)/);
-    if (!idMatch) throw new Error('无法识别抖音视频ID');
+    if (!idMatch) throw new Error('无法识别抖音视频ID，请确认链接是否正确');
     const videoId = idMatch[1];
 
-    // 使用抖音 Web API 获取视频信息
-    const apiUrl = `https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=${videoId}&aid=6383&cookie_enabled=true`;
-    
-    const resp = await fetch(apiUrl, {
-      headers: {
-        ...DESKTOP_HEADERS,
-        'Referer': 'https://www.douyin.com/',
-      },
-      signal: AbortSignal.timeout(10000),
-    });
+    // 从抖音移动端分享页面提取 _ROUTER_DATA 中的视频信息
+    const shareUrl = `https://www.iesdouyin.com/share/video/${videoId}/`;
+    const html = await fetchHtml(shareUrl, MOBILE_HEADERS);
 
-    const json = await resp.json();
-    const detail = json?.aweme_detail;
-    if (!detail) throw new Error('抖音视频信息获取失败，可能接口已变更');
+    // 提取 _ROUTER_DATA
+    const routerMatch = html.match(/window\._ROUTER_DATA\s*=\s*([\s\S]+?)\s*<\/script>/);
+    if (routerMatch) {
+      try {
+        const routerData = JSON.parse(routerMatch[1].replace(/undefined/g, 'null'));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const videoPage = routerData?.loaderData?.['video_(id)/page'] as any;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const item = videoPage?.videoInfoRes?.item_list?.[0] as any;
 
-    // 提取无水印视频地址
-    const playAddr = detail.video?.play_addr?.url_list?.[0] || '';
-    const videoUrl = playAddr
-      .replace('playwm', 'play') // playwm 是有水印版，play 是无水印版
-      .replace(/&.*watermark.*/i, '');
+        if (item) {
+          // 提取无水印视频地址：playwm → play
+          const playUrl: string = item.video?.play_addr?.url_list?.[0] || '';
+          const videoUrl = playUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, '');
 
-    return {
-      title: detail.desc || '未知标题',
-      author: detail.author?.nickname || '未知作者',
-      platform: 'douyin',
-      cover: detail.video?.cover?.url_list?.[0] || '',
-      videoUrl,
-      audioUrl: detail.music?.play_url?.uri || undefined,
-    };
+          if (videoUrl) {
+            return {
+              title: (item.desc as string) || '未知标题',
+              author: item.author?.nickname || '未知作者',
+              platform: 'douyin',
+              cover: item.video?.cover?.url_list?.[0] || '',
+              videoUrl,
+              audioUrl: item.music?.play_url?.uri || undefined,
+            };
+          }
+        }
+      } catch {
+        // _ROUTER_DATA 解析失败，继续尝试其他方式
+      }
+    }
+
+    // 备选：从 _SSR_DATA 提取
+    const ssrMatch = html.match(/window\._SSR_DATA\s*=\s*([\s\S]+?)\s*<\/script>/);
+    if (ssrMatch) {
+      try {
+        const ssrData = JSON.parse(ssrMatch[1].replace(/undefined/g, 'null'));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const data = ssrData?.data as any;
+        // 遍历查找 aweme_detail
+        if (data) {
+          for (const key of Object.keys(data)) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const detail = data[key]?.aweme_detail as any;
+            if (detail) {
+              const playUrl: string = detail.video?.play_addr?.url_list?.[0] || '';
+              const videoUrl = playUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, '');
+              if (videoUrl) {
+                return {
+                  title: (detail.desc as string) || '未知标题',
+                  author: detail.author?.nickname || '未知作者',
+                  platform: 'douyin',
+                  cover: detail.video?.cover?.url_list?.[0] || '',
+                  videoUrl,
+                  audioUrl: detail.music?.play_url?.uri || undefined,
+                };
+              }
+            }
+          }
+        }
+      } catch {
+        // SSR_DATA 解析失败
+      }
+    }
+
+    throw new Error('抖音视频解析失败，平台可能更新了页面结构，请稍后重试');
   },
 };
 
@@ -122,7 +175,7 @@ const kuaishouParser: PlatformParser = {
     const photoIdMatch = realUrl.match(/photoId=([a-zA-Z0-9_-]+)/);
     const videoId = shortIdMatch?.[1] || photoIdMatch?.[1];
     
-    if (!videoId) throw new Error('无法识别快手视频ID');
+    if (!videoId) throw new Error('无法识别快手视频ID，请确认链接是否正确');
 
     // 获取页面 HTML 解析
     const html = await fetchHtml(realUrl);
@@ -133,7 +186,7 @@ const kuaishouParser: PlatformParser = {
     const authorMatch = html.match(/"name"\s*:\s*"([^"]+)"/);
     const coverMatch = html.match(/"coverUrl"\s*:\s*"([^"]+)"/);
 
-    if (!videoMatch) throw new Error('快手视频解析失败，可能页面结构已变更');
+    if (!videoMatch) throw new Error('快手视频解析失败，可能页面结构已变更或被限制访问');
 
     const videoUrl = videoMatch[1]
       .replace(/\\u002F/g, '/')
@@ -161,21 +214,23 @@ const xiaohongshuParser: PlatformParser = {
     const realUrl = await followRedirect(url);
     
     // 提取笔记 ID
-    const noteMatch = realUrl.match(/\/explore\/([a-zA-Z0-9]+)/);
+    const noteMatch = realUrl.match(/\/explore\/([a-zA-Z0-9]+)/) || realUrl.match(/\/discovery\/item\/([a-zA-Z0-9]+)/);
     const noteId = noteMatch?.[1];
-    if (!noteId) throw new Error('无法识别小红书笔记ID');
+    if (!noteId) throw new Error('无法识别小红书笔记ID，请确认链接是否正确');
 
     const html = await fetchHtml(realUrl, DESKTOP_HEADERS);
     
     // 小红书将数据嵌入 __INITIAL_STATE__ 中
     const stateMatch = html.match(/__INITIAL_STATE__\s*=\s*([\s\S]+?)\s*<\/script>/);
-    if (!stateMatch) throw new Error('小红书页面数据提取失败');
+    if (!stateMatch) throw new Error('小红书页面数据提取失败，可能被限制访问');
 
     let state: Record<string, unknown>;
     try {
-      state = JSON.parse(stateMatch[1]);
+      // 小红书的 __INITIAL_STATE__ 可能包含 undefined 等非标准 JSON，需要预处理
+      const jsonStr = stateMatch[1].replace(/undefined/g, 'null');
+      state = JSON.parse(jsonStr);
     } catch {
-      throw new Error('小红书页面数据解析失败');
+      throw new Error('小红书页面数据解析失败，可能页面结构已变更');
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -213,43 +268,54 @@ const bilibiliParser: PlatformParser = {
     
     // 提取 BV 号
     const bvMatch = realUrl.match(/\/(BV[a-zA-Z0-9]+)/);
-    if (!bvMatch) throw new Error('无法识别B站视频BV号');
+    if (!bvMatch) throw new Error('无法识别B站视频BV号，请确认链接是否正确');
     const bvid = bvMatch[1];
 
     // 使用 B站 Web API
     const apiUrl = `https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`;
     const resp = await fetch(apiUrl, {
       headers: DESKTOP_HEADERS,
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(15000),
     });
 
-    const json = await resp.json();
-    const data = json?.data;
-    if (!data) throw new Error('B站视频信息获取失败');
+    if (!resp.ok) throw new Error(`B站接口请求失败 (${resp.status})，请稍后重试`);
+
+    const json = await safeJsonParse(resp) as Record<string, unknown>;
+    const data = json?.data as Record<string, unknown> | undefined;
+    if (!data) throw new Error('B站视频信息获取失败，可能接口被限制');
 
     // B站视频需要额外获取播放地址
-    const cid = data.cid;
+    const cid = data.cid as number;
     const playApiUrl = `https://api.bilibili.com/x/player/playurl?bvid=${bvid}&cid=${cid}&qn=80&fnver=0&fnval=16`;
     const playResp = await fetch(playApiUrl, {
       headers: DESKTOP_HEADERS,
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(15000),
     });
-    const playJson = await playResp.json();
+
+    const playJson = await safeJsonParse(playResp) as Record<string, unknown>;
+    const playData = playJson?.data as Record<string, unknown> | undefined;
 
     // 提取视频地址
-    const videoUrl = playJson?.data?.durl?.[0]?.url 
-      || playJson?.data?.dash?.video?.[0]?.baseUrl 
+    const durl = playData?.durl as Array<Record<string, unknown>> | undefined;
+    const dash = playData?.dash as Record<string, unknown> | undefined;
+    const dashVideo = dash?.video as Array<Record<string, unknown>> | undefined;
+    const dashAudio = dash?.audio as Array<Record<string, unknown>> | undefined;
+    
+    const videoUrl = durl?.[0]?.url as string
+      || dashVideo?.[0]?.baseUrl as string
       || '';
     
     if (!videoUrl) throw new Error('B站视频地址获取失败');
 
+    const owner = data.owner as Record<string, unknown> | undefined;
+
     return {
-      title: data.title || '未知标题',
-      author: data.owner?.name || '未知作者',
+      title: (data.title as string) || '未知标题',
+      author: (owner?.name as string) || '未知作者',
       platform: 'bilibili',
-      cover: data.pic || '',
+      cover: (data.pic as string) || '',
       videoUrl,
-      audioUrl: playJson?.data?.dash?.audio?.[0]?.baseUrl || undefined,
+      audioUrl: dashAudio?.[0]?.baseUrl as string | undefined,
     };
   },
 };
@@ -268,8 +334,7 @@ const weiboParser: PlatformParser = {
 
     // 提取微博 ID
     const idMatch = realUrl.match(/\/(\d+)\/([a-zA-Z0-9]+)/);
-    if (!idMatch) throw new Error('无法识别微博ID');
-    const mblogId = idMatch[2];
+    if (!idMatch) throw new Error('无法识别微博ID，请确认链接是否正确');
 
     const html = await fetchHtml(realUrl, MOBILE_HEADERS);
 
@@ -282,7 +347,7 @@ const weiboParser: PlatformParser = {
       || videoSrc?.[1] 
       || '';
 
-    if (!videoUrl) throw new Error('微博视频解析失败，可能不是视频内容');
+    if (!videoUrl) throw new Error('微博视频解析失败，可能不是视频内容或被限制访问');
 
     return {
       title: titleMatch?.[1]?.replace(/ - 微博.*/, '') || '未知标题',
@@ -307,31 +372,45 @@ const pipixParser: PlatformParser = {
     
     // 提取 item ID
     const idMatch = realUrl.match(/\/item\/(\d+)/);
-    if (!idMatch) throw new Error('无法识别皮皮虾视频ID');
+    if (!idMatch) throw new Error('无法识别皮皮虾视频ID，请确认链接是否正确');
     const itemId = idMatch[1];
 
     const apiUrl = `https://is.snssdk.com/neptune/service/v2/content/pipi/detail?id=${itemId}`;
     const resp = await fetch(apiUrl, {
       headers: MOBILE_HEADERS,
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(15000),
     });
 
-    const json = await resp.json();
-    const data = json?.data?.data?.item;
+    if (!resp.ok) throw new Error(`皮皮虾接口请求失败 (${resp.status})，请稍后重试`);
+
+    const json = await safeJsonParse(resp) as Record<string, unknown>;
+    const dataObj = json?.data as Record<string, unknown> | undefined;
+    const innerData = dataObj?.data as Record<string, unknown> | undefined;
+    const data = innerData?.item as Record<string, unknown> | undefined;
     if (!data) throw new Error('皮皮虾视频信息获取失败');
 
-    const videoUrl = data.video?.video_high?.url_list?.[0]?.url
-      || data.video?.video_low?.url_list?.[0]?.url
-      || data.video?.origin_video_download?.url_list?.[0]?.url
-      || '';
+    const videoObj = data.video as Record<string, unknown> | undefined;
+    const videoHigh = videoObj?.video_high as Record<string, unknown> | undefined;
+    const videoLow = videoObj?.video_low as Record<string, unknown> | undefined;
+    const originVideo = videoObj?.origin_video_download as Record<string, unknown> | undefined;
+    
+    const getUrl = (obj: Record<string, unknown> | undefined) => {
+      const list = obj?.url_list as Array<Record<string, unknown>> | undefined;
+      return list?.[0]?.url as string | undefined;
+    };
+
+    const videoUrl = getUrl(videoHigh) || getUrl(videoLow) || getUrl(originVideo) || '';
 
     if (!videoUrl) throw new Error('皮皮虾视频地址获取失败');
 
+    const authorObj = data.author as Record<string, unknown> | undefined;
+    const coverObj = videoObj?.cover as Record<string, unknown> | undefined;
+
     return {
-      title: data.content || '未知标题',
-      author: data.author?.name || '未知作者',
+      title: (data.content as string) || '未知标题',
+      author: (authorObj?.name as string) || '未知作者',
       platform: 'pipix',
-      cover: data.video?.cover?.url_list?.[0]?.url || '',
+      cover: getUrl(coverObj) || '',
       videoUrl,
     };
   },
