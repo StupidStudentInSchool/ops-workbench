@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseVideoUrl } from '@/lib/video-parsers';
 import { extractAuth } from '@/lib/auth-helper';
+import { getSupabaseClient } from '@/storage/database/supabase-client';
 
 // POST - 解析视频链接
 export async function POST(request: NextRequest) {
@@ -52,6 +53,22 @@ export async function POST(request: NextRequest) {
 
     const result = await parseVideoUrl(extractedUrl);
 
+    // 保存解析记录到数据库
+    try {
+      await getSupabaseClient().from('video_history').insert({
+        user_id: auth.userId,
+        original_url: extractedUrl,
+        title: result.title || null,
+        author: result.author || null,
+        platform: result.platform || null,
+        cover: result.cover || null,
+        video_url: result.videoUrl || null,
+        audio_url: result.audioUrl || null,
+      });
+    } catch (dbError) {
+      console.error('保存视频解析记录失败:', dbError);
+    }
+
     return NextResponse.json({
       success: true,
       data: result,
@@ -59,5 +76,31 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '解析失败';
     return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
+
+// GET - 获取当前用户的视频解析历史
+export async function GET(request: NextRequest) {
+  try {
+    const auth = await extractAuth(request);
+    if (!auth.userId) {
+      return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
+    }
+
+    const { data, error } = await getSupabaseClient()
+      .from('video_history')
+      .select('*')
+      .eq('user_id', auth.userId)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      return NextResponse.json({ error: '获取历史记录失败' }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '获取历史记录失败';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

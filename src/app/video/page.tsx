@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,7 @@ import {
   AlertCircle,
   Music,
   LogIn,
+  Trash2,
 } from 'lucide-react';
 
 interface VideoInfo {
@@ -28,10 +29,16 @@ interface VideoInfo {
   audioUrl?: string;
 }
 
-interface HistoryItem extends VideoInfo {
+interface HistoryItem {
   id: string;
-  originalUrl: string;
-  timestamp: number;
+  original_url: string;
+  title: string | null;
+  author: string | null;
+  platform: string | null;
+  cover: string | null;
+  video_url: string | null;
+  audio_url: string | null;
+  created_at: string;
 }
 
 const PLATFORM_NAMES: Record<string, string> = {
@@ -51,15 +58,28 @@ export default function VideoPage() {
   const [downloading, setDownloading] = useState(false);
   const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<HistoryItem[]>(() => {
-    if (typeof window === 'undefined') return [];
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+
+  // 加载历史记录
+  const loadHistory = useCallback(async () => {
     try {
-      const saved = localStorage.getItem('video_history');
-      return saved ? JSON.parse(saved) : [];
+      const resp = await authFetch('/api/video/parse');
+      if (resp.ok) {
+        const result = await resp.json();
+        if (result.success && result.data) {
+          setHistory(result.data);
+        }
+      }
     } catch {
-      return [];
+      // 静默失败
     }
-  });
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      loadHistory();
+    }
+  }, [isAuthenticated, loadHistory]);
 
   // 解析链接
   const handleParse = useCallback(async () => {
@@ -98,22 +118,14 @@ export default function VideoPage() {
 
       setVideoInfo(result.data);
 
-      // 保存到历史记录
-      const historyItem: HistoryItem = {
-        id: Date.now().toString(),
-        ...result.data,
-        originalUrl: url.trim(),
-        timestamp: Date.now(),
-      };
-      const newHistory = [historyItem, ...history.slice(0, 19)];
-      setHistory(newHistory);
-      localStorage.setItem('video_history', JSON.stringify(newHistory));
+      // 重新加载历史记录（后端已保存）
+      loadHistory();
     } catch {
       setError('网络请求失败，请稍后重试');
     } finally {
       setParsing(false);
     }
-  }, [url, history]);
+  }, [url, loadHistory]);
 
   // 下载视频
   const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
@@ -147,17 +159,27 @@ export default function VideoPage() {
 
   // 从历史记录加载
   const loadFromHistory = useCallback((item: HistoryItem) => {
-    setVideoInfo(item);
-    setUrl(item.originalUrl);
+    setVideoInfo({
+      title: item.title || '',
+      author: item.author || '',
+      platform: item.platform || '',
+      cover: item.cover || '',
+      videoUrl: item.video_url || '',
+      audioUrl: item.audio_url || undefined,
+    });
+    setUrl(item.original_url);
     setError(null);
   }, []);
 
   // 删除历史记录
-  const deleteHistory = useCallback((id: string) => {
-    const newHistory = history.filter((h) => h.id !== id);
-    setHistory(newHistory);
-    localStorage.setItem('video_history', JSON.stringify(newHistory));
-  }, [history]);
+  const deleteHistory = useCallback(async (id: string) => {
+    try {
+      await authFetch(`/api/video/history/${id}`, { method: 'DELETE' });
+      setHistory((prev) => prev.filter((h) => h.id !== id));
+    } catch {
+      // 静默失败
+    }
+  }, []);
 
   // 未登录时显示登录提示
   if (!authLoading && !isAuthenticated) {
@@ -319,9 +341,14 @@ export default function VideoPage() {
                   variant="ghost"
                   size="sm"
                   className="text-xs text-muted-foreground"
-                  onClick={() => {
+                  onClick={async () => {
+                    // 逐条删除
+                    for (const item of history) {
+                      try {
+                        await authFetch(`/api/video/history/${item.id}`, { method: 'DELETE' });
+                      } catch { /* ignore */ }
+                    }
                     setHistory([]);
-                    localStorage.removeItem('video_history');
                   }}
                 >
                   清空
@@ -336,16 +363,16 @@ export default function VideoPage() {
                     className="flex items-center gap-3 p-2 rounded-md hover:bg-muted/50 group"
                   >
                     <Badge variant="secondary" className="text-xs shrink-0">
-                      {PLATFORM_NAMES[item.platform] || item.platform}
+                      {PLATFORM_NAMES[item.platform || ''] || item.platform}
                     </Badge>
                     <button
                       className="flex-1 text-sm text-left truncate hover:text-primary"
                       onClick={() => loadFromHistory(item)}
                     >
-                      {item.title}
+                      {item.title || '未知视频'}
                     </button>
                     <span className="text-xs text-muted-foreground shrink-0">
-                      {new Date(item.timestamp).toLocaleTimeString('zh-CN', {
+                      {new Date(item.created_at).toLocaleTimeString('zh-CN', {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}
@@ -356,7 +383,7 @@ export default function VideoPage() {
                       className="h-6 w-6 opacity-0 group-hover:opacity-100 shrink-0"
                       onClick={() => deleteHistory(item.id)}
                     >
-                      ×
+                      <Trash2 className="w-3 h-3" />
                     </Button>
                   </div>
                 ))}
