@@ -219,8 +219,10 @@ export function DashboardContent() {
   const [showLoginDialog, setShowLoginDialog] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [loginName, setLoginName] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
 
   const handleLogin = async () => {
     setLoginLoading(true);
@@ -238,9 +240,50 @@ export function DashboardContent() {
         setShowLoginDialog(false);
         setLoginEmail('');
         setLoginPassword('');
+        setLoginName('');
         checkAuth();
       } else {
         setLoginError(json.error || '登录失败');
+      }
+    } catch {
+      setLoginError('网络错误，请重试');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleRegister = async () => {
+    setLoginLoading(true);
+    setLoginError('');
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword, name: loginName }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        // 注册成功后自动登录
+        const loginRes = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        });
+        const loginJson = await loginRes.json();
+        if (loginJson.success && loginJson.token) {
+          localStorage.setItem('auth_token', loginJson.token);
+          localStorage.setItem('auth_user', JSON.stringify(loginJson.user));
+          setShowLoginDialog(false);
+          setLoginEmail('');
+          setLoginPassword('');
+          setLoginName('');
+          checkAuth();
+        } else {
+          setLoginError('注册成功，请手动登录');
+          setIsRegisterMode(false);
+        }
+      } else {
+        setLoginError(json.error || '注册失败');
       }
     } catch {
       setLoginError('网络错误，请重试');
@@ -580,16 +623,27 @@ export function DashboardContent() {
         ))}
       </div>
 
-      {/* 登录弹窗 */}
-      <Dialog open={showLoginDialog} onOpenChange={setShowLoginDialog}>
+      {/* 登录/注册弹窗 */}
+      <Dialog open={showLoginDialog} onOpenChange={(open) => { setShowLoginDialog(open); if (!open) { setLoginError(''); setIsRegisterMode(false); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>登录工作台</DialogTitle>
+            <DialogTitle>{isRegisterMode ? '注册账号' : '登录工作台'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             {loginError && (
               <div className="text-sm text-red-500 bg-red-50 dark:bg-red-950/20 p-2 rounded">
                 {loginError}
+              </div>
+            )}
+            {isRegisterMode && (
+              <div className="space-y-2">
+                <label className="text-sm font-medium">昵称</label>
+                <Input
+                  placeholder="请输入昵称"
+                  value={loginName}
+                  onChange={(e) => setLoginName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleRegister()}
+                />
               </div>
             )}
             <div className="space-y-2">
@@ -599,7 +653,7 @@ export function DashboardContent() {
                 placeholder="请输入邮箱"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
+                onKeyDown={(e) => e.key === 'Enter' && (isRegisterMode ? handleRegister() : handleLogin())}
               />
             </div>
             <div className="space-y-2">
@@ -609,16 +663,23 @@ export function DashboardContent() {
                 placeholder="请输入密码"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
+                onKeyDown={(e) => e.key === 'Enter' && (isRegisterMode ? handleRegister() : handleLogin())}
               />
             </div>
             <Button
               className="w-full"
-              onClick={handleLogin}
+              onClick={isRegisterMode ? handleRegister : handleLogin}
               disabled={loginLoading}
             >
-              {loginLoading ? '登录中...' : '登录'}
+              {loginLoading ? (isRegisterMode ? '注册中...' : '登录中...') : (isRegisterMode ? '注册' : '登录')}
             </Button>
+            <div className="text-center text-sm text-muted-foreground">
+              {isRegisterMode ? (
+                <span>已有账号？ <button type="button" className="text-primary hover:underline" onClick={() => { setIsRegisterMode(false); setLoginError(''); }}>去登录</button></span>
+              ) : (
+                <span>还没有账号？ <button type="button" className="text-primary hover:underline" onClick={() => { setIsRegisterMode(true); setLoginError(''); }}>去注册</button></span>
+              )}
+            </div>
           </div>
         </DialogContent>
       </Dialog>
