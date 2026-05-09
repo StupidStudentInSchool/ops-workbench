@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractAuth } from '@/lib/auth-helper';
 
 // 为请求构建合适的 headers
-function buildHeaders(url: string): Record<string, string> {
+function buildHeaders(url: string, range?: string): Record<string, string> {
   const urlObj = new URL(url);
   const host = urlObj.hostname;
 
@@ -13,6 +13,11 @@ function buildHeaders(url: string): Record<string, string> {
     'Accept-Encoding': 'identity',
     'Connection': 'keep-alive',
   };
+
+  // 支持 Range 请求（视频拖动进度条）
+  if (range) {
+    headers['Range'] = range;
+  }
 
   // 根据不同平台设置 Referer 和 Origin
   if (host.includes('douyin') || host.includes('douyinvod') || host.includes('snssdk') || host.includes('bytevcloud') || host.includes('bytedance') || host.includes('byteimg') || host.includes('bdurl') || host.includes('tiktokcdn')) {
@@ -40,11 +45,11 @@ function buildHeaders(url: string): Record<string, string> {
 }
 
 // 手动跟随重定向，每次重定向都带上正确的 headers
-async function fetchWithRedirects(url: string, maxRedirects = 10): Promise<Response> {
+async function fetchWithRedirects(url: string, maxRedirects = 10, range?: string): Promise<Response> {
   let currentUrl = url;
 
   for (let i = 0; i < maxRedirects; i++) {
-    const headers = buildHeaders(currentUrl);
+    const headers = buildHeaders(currentUrl, range);
 
     const resp = await fetch(currentUrl, {
       headers,
@@ -69,34 +74,40 @@ async function fetchWithRedirects(url: string, maxRedirects = 10): Promise<Respo
   throw new Error('重定向次数过多');
 }
 
-// GET - 代理下载视频（解决跨域和防盗链问题）
+// GET - 代理下载/预览视频（解决跨域和防盗链问题）
 export async function GET(request: NextRequest) {
-  // 验证登录状态
-  const auth = await extractAuth(request);
-  if (!auth.userId) {
-    return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
-  }
-
   const { searchParams } = new URL(request.url);
   const videoUrl = searchParams.get('url');
   const title = searchParams.get('title') || 'video';
+  const mode = searchParams.get('mode') || 'download'; // download 或 preview
+
+  // 下载模式必须登录，预览模式不要求（<video>标签无法带header）
+  if (mode === 'download') {
+    const auth = await extractAuth(request);
+    if (!auth.userId) {
+      return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
+    }
+  }
 
   if (!videoUrl) {
     return NextResponse.json({ error: '缺少视频地址' }, { status: 400 });
   }
 
   try {
+    // 获取 Range header（视频拖动进度条时浏览器会发）
+    const range = request.headers.get('range') || undefined;
+
     // 使用手动重定向的方式请求视频
-    let resp = await fetchWithRedirects(videoUrl);
+    let resp = await fetchWithRedirects(videoUrl, 10, range);
 
     // 如果第一次失败（403/370403），尝试桌面端 UA
     if (resp.status === 403 || resp.status === 404) {
-      const headers = buildHeaders(videoUrl);
-      headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-      resp = await fetchWithRedirects(videoUrl);
+      const fallbackHeaders = buildHeaders(videoUrl, range);
+      fallbackHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+      resp = await fetchWithRedirects(videoUrl, 10, range);
     }
 
-    if (!resp.ok) {
+    if (!resp.ok && resp.status !== 206) {
       // 检查是否返回了 JSON 错误（如 370403）
       let errorMsg = `视频源请求失败(${resp.status})`;
       try {
@@ -116,27 +127,38 @@ export async function GET(request: NextRequest) {
 
     const contentType = resp.headers.get('content-type') || 'video/mp4';
     const contentLength = resp.headers.get('content-length');
+    const contentRange = resp.headers.get('content-range');
     const body = resp.body;
+    const status = resp.status; // 200 或 206（部分内容）
 
     if (!body) {
       return NextResponse.json({ error: '视频数据为空' }, { status: 500 });
     }
 
-    // 生成安全的文件名
-    const safeTitle = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_').slice(0, 50);
-    const fileName = `${safeTitle}.mp4`;
-
     const responseHeaders: Record<string, string> = {
       'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
       'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
     };
 
     if (contentLength) {
       responseHeaders['Content-Length'] = contentLength;
     }
 
+    // 支持 Range 请求（视频拖动进度条）
+    if (contentRange) {
+      responseHeaders['Content-Range'] = contentRange;
+    }
+
+    // 下载模式设置 Content-Disposition
+    if (mode === 'download') {
+      const safeTitle = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_').slice(0, 50);
+      const fileName = `${safeTitle}.mp4`;
+      responseHeaders['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+    }
+
     return new NextResponse(body, {
+      status,
       headers: responseHeaders,
     });
   } catch (error) {

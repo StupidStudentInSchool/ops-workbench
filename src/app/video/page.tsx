@@ -131,22 +131,13 @@ export default function VideoPage() {
   const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
     setDownloading(true);
     try {
-      // 通过后端代理下载（解决跨域）
-      const proxyUrl = `/api/video/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(title)}`;
+      // 通过后端代理下载（解决跨域和防盗链）
+      const proxyUrl = `/api/video/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(title)}&mode=download`;
       const response = await authFetch(proxyUrl);
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({ error: '下载失败' }));
-        // 如果代理下载失败，提示用户在浏览器中直接打开链接
-        const errMsg = errData.error || '下载失败';
-        if (errMsg.includes('403') || errMsg.includes('防盗链') || errMsg.includes('时效')) {
-          const openDirect = confirm(`${errMsg}\n\n是否尝试在浏览器新标签页中直接打开视频链接？（部分平台可直接下载）`);
-          if (openDirect) {
-            window.open(videoUrl, '_blank');
-          }
-          return;
-        }
-        throw new Error(errMsg);
+        throw new Error(errData.error || '下载失败');
       }
 
       const blob = await response.blob();
@@ -160,7 +151,7 @@ export default function VideoPage() {
       document.body.removeChild(link);
       URL.revokeObjectURL(blobUrl);
     } catch (err) {
-      alert(err instanceof Error ? err.message : '下载失败');
+      setError(err instanceof Error ? err.message : '下载失败，请重新解析后再试');
     } finally {
       setDownloading(false);
     }
@@ -292,7 +283,7 @@ export default function VideoPage() {
               {/* 视频预览 */}
               <div className="bg-black rounded-lg overflow-hidden aspect-video">
                 <video
-                  src={`/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&title=preview`}
+                  src={`/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&mode=preview`}
                   controls
                   className="w-full h-full object-contain"
                   poster={videoInfo.cover || undefined}
