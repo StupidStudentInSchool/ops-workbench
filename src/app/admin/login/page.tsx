@@ -44,6 +44,15 @@ export default function LoginPage() {
         localStorage.setItem('auth_user', JSON.stringify(data.user));
       }
 
+      // 检查是否是管理员
+      if (!data.isAdmin) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('auth_user');
+        setError('该账户无管理后台权限');
+        setLoading(false);
+        return;
+      }
+
       // 登录成功，显示提示后跳转
       setSuccess(true);
       setLoading(false);

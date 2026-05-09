@@ -247,6 +247,10 @@ export default function AdminPage() {
         if (localToken && localUser) {
           // 使用 localStorage 中的数据
           const user = JSON.parse(localUser);
+          if (user.role !== 'admin') {
+            router.push('/admin/login');
+            return;
+          }
           setCheckingAuth(false);
           loadAll();
           return;
@@ -259,6 +263,12 @@ export default function AdminPage() {
         const data = await res.json();
         
         if (!data.authenticated) {
+          router.push('/admin/login');
+          return;
+        }
+
+        // 检查是否是管理员
+        if (data.user?.role !== 'admin') {
           router.push('/admin/login');
           return;
         }

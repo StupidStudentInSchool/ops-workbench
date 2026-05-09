@@ -11,6 +11,7 @@ export function Navbar() {
   const { t } = useLanguage();
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -18,6 +19,16 @@ export function Navbar() {
     };
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const userStr = localStorage.getItem('auth_user');
+      if (userStr) {
+        const user = JSON.parse(userStr);
+        setIsAdmin(user.role === 'admin');
+      }
+    } catch {}
   }, []);
 
   const navItems = [
@@ -73,22 +84,26 @@ export function Navbar() {
               </button>
             ))}
             <div className="w-px h-5 bg-border mx-2" />
-            <Link href="/admin">
-              <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50">
-                <Settings className="w-4 h-4" />
-                <span className="text-xs">管理</span>
-              </Button>
-            </Link>
+            {isAdmin && (
+              <Link href="/admin">
+                <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50">
+                  <Settings className="w-4 h-4" />
+                  <span className="text-xs">管理</span>
+                </Button>
+              </Link>
+            )}
             <LanguageSwitcher />
           </div>
 
           {/* Mobile Menu Button */}
           <div className="flex items-center gap-1 md:hidden">
-            <Link href="/admin">
-              <Button variant="ghost" size="sm" className="p-2">
-                <Settings className="w-4 h-4" />
-              </Button>
-            </Link>
+            {isAdmin && (
+              <Link href="/admin">
+                <Button variant="ghost" size="sm" className="p-2">
+                  <Settings className="w-4 h-4" />
+                </Button>
+              </Link>
+            )}
             <LanguageSwitcher />
             <Button
               variant="ghost"
