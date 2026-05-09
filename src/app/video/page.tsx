@@ -133,7 +133,7 @@ export default function VideoPage() {
     try {
       // 通过后端代理下载（解决跨域）
       const proxyUrl = `/api/video/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(title)}`;
-      const response = await fetch(proxyUrl);
+      const response = await authFetch(proxyUrl);
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({ error: '下载失败' }));

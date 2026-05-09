@@ -469,13 +469,15 @@ export function DashboardContent() {
                     编辑默认布局
                   </Button>
                 )}
-                <a
-                  href="/admin"
-                  className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  管理后台
-                </a>
+                {isAdmin && (
+                  <a
+                    href="/admin"
+                    className="flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-medium shadow-sm"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    管理后台
+                  </a>
+                )}
               </>
             )}
           </div>
