@@ -146,6 +146,10 @@ export default function VideoPage() {
   const handleDownload = useCallback((videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
     if (!videoInfo) return;
     const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
+    if (!token) {
+      setError('请先登录后再下载');
+      return;
+    }
     const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
     let proxyUrl = `/api/video/download?mode=download&type=${type}`;
     if (cacheKey) {
@@ -155,12 +159,17 @@ export default function VideoPage() {
       proxyUrl += `&url=${encodeURIComponent(videoUrl)}`;
     }
     proxyUrl += `&title=${encodeURIComponent(title)}`;
-    if (token) {
-      proxyUrl += `&token=${encodeURIComponent(token)}`;
-    }
+    proxyUrl += `&token=${encodeURIComponent(token)}`;
 
-    // 使用 window.open 直接触发下载（后端返回 Content-Disposition: attachment）
-    window.open(proxyUrl, '_blank');
+    // 使用隐藏 iframe 触发下载，避免页面跳转和认证失败时打开新标签
+    let iframe = document.getElementById('video-download-iframe') as HTMLIFrameElement | null;
+    if (!iframe) {
+      iframe = document.createElement('iframe');
+      iframe.id = 'video-download-iframe';
+      iframe.style.display = 'none';
+      document.body.appendChild(iframe);
+    }
+    iframe.src = proxyUrl;
   }, [videoInfo]);
 
   // 从历史记录加载

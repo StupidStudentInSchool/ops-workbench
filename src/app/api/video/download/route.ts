@@ -107,33 +107,10 @@ export async function GET(request: NextRequest) {
   const cacheKey = searchParams.get('cacheKey');
   const mediaType = searchParams.get('type') || 'video';
 
-  // 下载模式必须登录（支持 Authorization header 或 token 查询参数）
+  // 下载模式必须登录
   if (mode === 'download') {
-    let userId: number | string | null = null;
-
-    // 优先从 Authorization header 获取
     const auth = await extractAuth(request);
-    userId = auth.userId;
-
-    // 如果 header 中没有，尝试从 URL 查询参数获取 token
-    if (!userId) {
-      const queryToken = searchParams.get('token');
-      if (queryToken) {
-        try {
-          const { createClient } = await import('@supabase/supabase-js');
-          const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-          );
-          const { data } = await supabase.auth.getUser(queryToken);
-          userId = data.user?.id || null;
-        } catch {
-          // token 解析失败
-        }
-      }
-    }
-
-    if (!userId) {
+    if (!auth.userId) {
       return NextResponse.json({ error: '请先登录后再使用' }, { status: 401 });
     }
   }

@@ -16,6 +16,12 @@ export async function extractAuth(request: NextRequest): Promise<{
     token = request.cookies.get('admin_token')?.value;
   }
 
+  // 备用：从 URL 查询参数获取（用于 window.open 等无法设 header 的场景）
+  if (!token) {
+    const { searchParams } = new URL(request.url);
+    token = searchParams.get('token') || undefined;
+  }
+
   // 如果没有 token
   if (!token) {
     return { userId: null, isAdmin: false };
