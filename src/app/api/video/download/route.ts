@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractAuth } from '@/lib/auth-helper';
 
-// 为请求构建合适的 headers
-function buildHeaders(url: string, range?: string): Record<string, string> {
+// 为初始请求（302跳转源）构建 headers
+function buildInitialHeaders(url: string, range?: string): Record<string, string> {
   const urlObj = new URL(url);
   const host = urlObj.hostname;
 
@@ -18,37 +18,48 @@ function buildHeaders(url: string, range?: string): Record<string, string> {
     headers['Range'] = range;
   }
 
-  // 根据不同平台设置 Referer 和 Origin
-  if (host.includes('douyin') || host.includes('douyinvod') || host.includes('snssdk') || host.includes('bytevcloud') || host.includes('bytedance') || host.includes('byteimg') || host.includes('bdurl') || host.includes('tiktokcdn') || host.includes('mps-cdn')) {
+  // 仅对302跳转源站（非CDN）设置 Referer
+  if (host.includes('snssdk.com') || host.includes('douyin.com') || host.includes('iesdouyin.com')) {
     headers['Referer'] = 'https://www.douyin.com/';
-    headers['Origin'] = 'https://www.douyin.com';
-    headers['Cookie'] = 'ttwid=1';
-  } else if (host.includes('kuaishou') || host.includes('ksv') || host.includes('kscdn') || host.includes('yximgs')) {
+  } else if (host.includes('kuaishou.com') || host.includes('v.kuaishou')) {
     headers['Referer'] = 'https://www.kuaishou.com/';
-    headers['Origin'] = 'https://www.kuaishou.com';
-  } else if (host.includes('xiaohongshu') || host.includes('xhscdn') || host.includes('sns-video')) {
+  } else if (host.includes('xiaohongshu.com') || host.includes('xhslink')) {
     headers['Referer'] = 'https://www.xiaohongshu.com/';
-    headers['Origin'] = 'https://www.xiaohongshu.com';
-  } else if (host.includes('bilibili') || host.includes('bilivideo') || host.includes('akamaized')) {
+  } else if (host.includes('bilibili.com') || host.includes('b23.tv')) {
     headers['Referer'] = 'https://www.bilibili.com/';
-    headers['Origin'] = 'https://www.bilibili.com';
     headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-  } else if (host.includes('weibo') || host.includes('sina') || host.includes('fvideo')) {
+  } else if (host.includes('weibo.com') || host.includes('weibo.cn')) {
     headers['Referer'] = 'https://m.weibo.cn/';
-    headers['Origin'] = 'https://m.weibo.cn';
-  } else {
-    headers['Referer'] = urlObj.origin + '/';
   }
+  // CDN 域名（douyinvod, bilivideo, kscdn 等）不设置 Referer
+  // 实测抖音CDN带Referer反而403
 
   return headers;
 }
 
-// 手动跟随重定向，每次重定向都带上正确的 headers
+// 为CDN请求构建 headers（精简，不带Referer）
+function buildCdnHeaders(range?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Accept': '*/*',
+    'Accept-Encoding': 'identity',
+    'Connection': 'keep-alive',
+  };
+  if (range) {
+    headers['Range'] = range;
+  }
+  // CDN 请求不带 Referer、Origin、Cookie、UA
+  // 抖音CDN实测：不带这些header反而200，带了反而403
+  return headers;
+}
+
+// 手动跟随重定向，初始请求带完整headers，CDN请求精简headers
 async function fetchWithRedirects(url: string, maxRedirects = 10, range?: string): Promise<Response> {
   let currentUrl = url;
+  let isRedirect = false;
 
   for (let i = 0; i < maxRedirects; i++) {
-    const headers = buildHeaders(currentUrl, range);
+    // 第一次请求用完整headers（含Referer），302后的CDN请求用精简headers
+    const headers = isRedirect ? buildCdnHeaders(range) : buildInitialHeaders(currentUrl, range);
 
     const resp = await fetch(currentUrl, {
       headers,
@@ -62,7 +73,29 @@ async function fetchWithRedirects(url: string, maxRedirects = 10, range?: string
         throw new Error(`重定向但无 Location 头 (status: ${resp.status})`);
       }
       currentUrl = new URL(location, currentUrl).href;
+      isRedirect = true;
       continue;
+    }
+
+    // 非3xx但也不是2xx，尝试精简headers重试一次
+    if (!resp.ok && !isRedirect) {
+      // 可能CDN不接受自定义headers，直接用精简headers重试
+      const retryResp = await fetch(currentUrl, {
+        headers: buildCdnHeaders(range),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(30000),
+      });
+      if (retryResp.ok || (retryResp.status >= 300 && retryResp.status < 400)) {
+        if (retryResp.status >= 300 && retryResp.status < 400) {
+          const location = retryResp.headers.get('location');
+          if (location) {
+            currentUrl = new URL(location, currentUrl).href;
+            isRedirect = true;
+            continue;
+          }
+        }
+        return retryResp;
+      }
     }
 
     return resp;
@@ -73,10 +106,17 @@ async function fetchWithRedirects(url: string, maxRedirects = 10, range?: string
 
 // 将视频下载到 /tmp 并返回本地文件路径
 async function downloadToTemp(videoUrl: string, tempPath: string): Promise<{ size: number; contentType: string }> {
-  const resp = await fetchWithRedirects(videoUrl, 10);
+  let resp = await fetchWithRedirects(videoUrl, 10);
 
   if (!resp.ok) {
-    // 检查 JSON 错误（如 370403）
+    // 最后一次尝试：完全不带自定义headers
+    resp = await fetch(videoUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(30000),
+    });
+  }
+
+  if (!resp.ok) {
     let errorMsg = `视频源请求失败(${resp.status})`;
     try {
       const errorData = await resp.json() as { code?: number; message?: string };
@@ -96,7 +136,8 @@ async function downloadToTemp(videoUrl: string, tempPath: string): Promise<{ siz
   }
 
   // 流式写入 /tmp
-  const { writeFileSync } = await import('fs');
+  const { writeFileSync, mkdirSync } = await import('fs');
+  mkdirSync('/tmp/video_cache', { recursive: true });
   const arrayBuffer = await resp.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
   writeFileSync(tempPath, buffer);
@@ -110,7 +151,6 @@ export async function GET(request: NextRequest) {
   const videoUrl = searchParams.get('url');
   const title = searchParams.get('title') || 'video';
   const mode = searchParams.get('mode') || 'download';
-  const videoId = searchParams.get('id'); // 用于缓存
 
   const cacheKey = searchParams.get('cacheKey');
 
@@ -128,10 +168,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // 尝试从 /tmp 缓存读取（解析时已经预下载）
-    const { existsSync, readFileSync, statSync } = await import('fs');
-    const resolvedCacheKey = cacheKey || videoId || videoUrl!.replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const tempPath = `/tmp/video_${resolvedCacheKey}.mp4`;
+    const { existsSync, readFileSync, statSync, mkdirSync } = await import('fs');
+    mkdirSync('/tmp/video_cache', { recursive: true });
+
+    const resolvedCacheKey = cacheKey || videoUrl!.replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+    const tempPath = `/tmp/video_cache/${resolvedCacheKey}.mp4`;
 
     let videoBuffer: Buffer;
     let contentType = 'video/mp4';
@@ -139,72 +180,66 @@ export async function GET(request: NextRequest) {
     if (existsSync(tempPath)) {
       // 从缓存读取
       const stat = statSync(tempPath);
-      // 缓存超过30分钟则重新下载（需要有videoUrl才能重新下载）
       const isExpired = Date.now() - stat.mtimeMs > 30 * 60 * 1000;
       if (!isExpired || !videoUrl) {
         videoBuffer = readFileSync(tempPath);
       } else {
-        // 过期，重新下载
         const result = await downloadToTemp(videoUrl, tempPath);
         videoBuffer = readFileSync(tempPath);
         contentType = result.contentType;
       }
     } else if (videoUrl) {
-      // 无缓存，下载到 /tmp
       const result = await downloadToTemp(videoUrl, tempPath);
       videoBuffer = readFileSync(tempPath);
       contentType = result.contentType;
     } else {
-      return NextResponse.json({ error: '缓存已过期且无法重新下载，请重新解析' }, { status: 404 });
+      return NextResponse.json({ error: '视频缓存已过期，请重新解析' }, { status: 400 });
     }
 
-    // 处理 Range 请求
+    // 处理 Range 请求（视频拖动进度条）
     const range = request.headers.get('range');
-    if (range && mode === 'preview') {
-      const fileSize = videoBuffer.length;
+    if (range && videoBuffer.length > 0) {
       const parts = range.replace(/bytes=/, '').split('-');
       const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const end = parts[1] ? parseInt(parts[1], 10) : videoBuffer.length - 1;
       const chunk = videoBuffer.subarray(start, end + 1);
 
-      return new NextResponse(new Uint8Array(chunk), {
+      return new NextResponse(chunk as unknown as BodyInit, {
         status: 206,
         headers: {
-          'Content-Type': contentType,
-          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-          'Content-Length': String(chunk.length),
+          'Content-Range': `bytes ${start}-${end}/${videoBuffer.length}`,
           'Accept-Ranges': 'bytes',
+          'Content-Length': String(chunk.length),
+          'Content-Type': contentType,
           'Cache-Control': 'public, max-age=1800',
-          'Access-Control-Allow-Origin': '*',
         },
       });
     }
 
-    // 全量返回
-    const responseHeaders: Record<string, string> = {
-      'Content-Type': contentType,
-      'Content-Length': String(videoBuffer.length),
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'public, max-age=1800',
-      'Access-Control-Allow-Origin': '*',
-    };
-
-    if (mode === 'download') {
-      const safeTitle = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_').slice(0, 50);
-      const fileName = `${safeTitle}.mp4`;
-      responseHeaders['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+    if (mode === 'preview') {
+      return new NextResponse(videoBuffer as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Length': String(videoBuffer.length),
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'public, max-age=1800',
+        },
+      });
     }
 
-    return new NextResponse(new Uint8Array(videoBuffer), {
+    // 下载模式：设置 Content-Disposition 触发浏览器下载
+    const safeTitle = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_');
+    return new NextResponse(videoBuffer as unknown as BodyInit, {
       status: 200,
-      headers: responseHeaders,
+      headers: {
+        'Content-Type': contentType,
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(safeTitle)}.mp4`,
+        'Content-Length': String(videoBuffer.length),
+      },
     });
-
-  } catch (error) {
+  } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '下载失败';
-    return NextResponse.json(
-      { error: `${message}，视频链接可能已过期，请重新解析后再试` },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -75,40 +75,50 @@ export async function POST(request: NextRequest) {
     // 这样即使视频CDN直链过期，用户仍可从缓存下载
     if (result.videoUrl) {
       try {
-        const { writeFileSync } = await import('fs');
+        const { writeFileSync, mkdirSync } = await import('fs');
         const cacheKey = recordId || result.videoUrl.replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-        const tempPath = `/tmp/video_${cacheKey}.mp4`;
+        mkdirSync('/tmp/video_cache', { recursive: true });
+        const tempPath = `/tmp/video_cache/${cacheKey}.mp4`;
 
-        // 构建带正确 headers 的请求
+        // 构建请求headers - 关键：抖音CDN防盗链是反直觉的，不带自定义header反而能下载
         const urlObj = new URL(result.videoUrl);
-        const fetchHeaders: Record<string, string> = {
-          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
-          'Accept': '*/*',
-          'Accept-Encoding': 'identity',
-        };
+        const fetchHeaders: Record<string, string> = {};
 
-        // 根据平台设置 Referer
-        if (urlObj.hostname.includes('douyin') || urlObj.hostname.includes('douyinvod') ||
-            urlObj.hostname.includes('snssdk') || urlObj.hostname.includes('bytevcloud') ||
-            urlObj.hostname.includes('mps-cdn') || urlObj.hostname.includes('bdurl')) {
-          fetchHeaders['Referer'] = 'https://www.douyin.com/';
-          fetchHeaders['Cookie'] = 'ttwid=1';
+        // 抖音CDN：不能带Referer/Cookie/UA，否则403
+        if (urlObj.hostname.includes('douyinvod') || urlObj.hostname.includes('mps-cdn') ||
+            urlObj.hostname.includes('bdurl') || urlObj.hostname.includes('bytevcloud')) {
+          // 完全不带自定义header，让Node.js用默认的
+        } else if (urlObj.hostname.includes('snssdk') || urlObj.hostname.includes('douyin')) {
+          // snssdk原始URL需要跟随重定向，带基本UA
+          fetchHeaders['User-Agent'] = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15';
         } else if (urlObj.hostname.includes('kuaishou') || urlObj.hostname.includes('ksv') || urlObj.hostname.includes('yximgs')) {
           fetchHeaders['Referer'] = 'https://www.kuaishou.com/';
+          fetchHeaders['User-Agent'] = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15';
         } else if (urlObj.hostname.includes('xiaohongshu') || urlObj.hostname.includes('xhscdn') || urlObj.hostname.includes('sns-video')) {
           fetchHeaders['Referer'] = 'https://www.xiaohongshu.com/';
+          fetchHeaders['User-Agent'] = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15';
         } else if (urlObj.hostname.includes('bilibili') || urlObj.hostname.includes('bilivideo') || urlObj.hostname.includes('akamaized')) {
           fetchHeaders['Referer'] = 'https://www.bilibili.com/';
+          fetchHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
         } else if (urlObj.hostname.includes('weibo') || urlObj.hostname.includes('sina') || urlObj.hostname.includes('fvideo')) {
           fetchHeaders['Referer'] = 'https://m.weibo.cn/';
+          fetchHeaders['User-Agent'] = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15';
         }
 
-        // 手动跟随重定向下载
+        // 手动跟随重定向下载 - 重定向后到CDN时去掉所有自定义header
         let currentUrl = result.videoUrl;
         let downloaded = false;
         for (let redirectCount = 0; redirectCount < 10; redirectCount++) {
+          const isCDN = new URL(currentUrl).hostname.includes('douyinvod') ||
+                        new URL(currentUrl).hostname.includes('mps-cdn') ||
+                        new URL(currentUrl).hostname.includes('bdurl') ||
+                        new URL(currentUrl).hostname.includes('bytevcloud');
+          
+          // CDN域名不带任何自定义header，其他域名带headers
+          const reqHeaders = isCDN ? {} : fetchHeaders;
+          
           const resp = await fetch(currentUrl, {
-            headers: { ...fetchHeaders, ...(currentUrl !== result.videoUrl ? {} : {}) },
+            headers: reqHeaders,
             redirect: 'manual',
             signal: AbortSignal.timeout(30000),
           });
