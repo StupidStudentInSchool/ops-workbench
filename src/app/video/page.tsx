@@ -165,7 +165,7 @@ export default function VideoPage() {
           <CardContent className="space-y-3">
             <div className="flex gap-2">
               <Input
-                placeholder="粘贴抖音、快手、小红书、B站等视频链接..."
+                placeholder="粘贴分享内容或视频链接，如：5.23 复制打开抖音，看看...https://v.douyin.com/xxx/"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={(e) => {
