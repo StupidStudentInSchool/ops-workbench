@@ -173,7 +173,10 @@ export default function VideoPage() {
         {/* 输入区域 */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">粘贴视频链接</CardTitle>
+            <CardTitle className="text-base flex items-center gap-2">
+              粘贴视频链接
+              <Badge variant="secondary" className="text-xs font-normal">免登录</Badge>
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex gap-2">
