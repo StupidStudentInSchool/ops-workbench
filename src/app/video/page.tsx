@@ -27,6 +27,7 @@ interface VideoInfo {
   cover: string;
   videoUrl: string;
   audioUrl?: string;
+  _cacheKey?: string;
 }
 
 interface HistoryItem {
@@ -127,12 +128,22 @@ export default function VideoPage() {
     }
   }, [url, loadHistory]);
 
+  // 获取代理URL（优先使用缓存）
+  const getProxyUrl = useCallback((mode: 'preview' | 'download') => {
+    if (!videoInfo) return '';
+    const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
+    if (cacheKey) {
+      return `/api/video/download?cache=${encodeURIComponent(cacheKey)}&mode=${mode}`;
+    }
+    return `/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&mode=${mode}`;
+  }, [videoInfo]);
+
   // 下载视频
   const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
     setDownloading(true);
     try {
-      // 通过后端代理下载（解决跨域和防盗链）
-      const proxyUrl = `/api/video/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(title)}&mode=download`;
+      // 通过后端代理下载（优先使用缓存）
+      const proxyUrl = getProxyUrl('download') + `&title=${encodeURIComponent(title)}`;
       const response = await authFetch(proxyUrl);
 
       if (!response.ok) {
@@ -283,7 +294,7 @@ export default function VideoPage() {
               {/* 视频预览 */}
               <div className="bg-black rounded-lg overflow-hidden aspect-video">
                 <video
-                  src={`/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&mode=preview`}
+                  src={getProxyUrl('preview')}
                   controls
                   className="w-full h-full object-contain"
                   poster={videoInfo.cover || undefined}

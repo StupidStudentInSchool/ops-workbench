@@ -7,6 +7,7 @@ export interface ParseResult {
   cover: string;
   videoUrl: string;
   audioUrl?: string;
+  _cacheKey?: string;
 }
 
 export interface PlatformParser {

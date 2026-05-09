@@ -54,8 +54,9 @@ export async function POST(request: NextRequest) {
     const result = await parseVideoUrl(extractedUrl);
 
     // 保存解析记录到数据库
+    let recordId = '';
     try {
-      await getSupabaseClient().from('video_history').insert({
+      const { data: inserted } = await getSupabaseClient().from('video_history').insert({
         user_id: auth.userId,
         original_url: extractedUrl,
         title: result.title || null,
@@ -64,9 +65,78 @@ export async function POST(request: NextRequest) {
         cover: result.cover || null,
         video_url: result.videoUrl || null,
         audio_url: result.audioUrl || null,
-      });
+      }).select('id').single();
+      recordId = inserted?.id || '';
     } catch (dbError) {
       console.error('保存视频解析记录失败:', dbError);
+    }
+
+    // 解析成功后立即预下载视频到 /tmp 缓存
+    // 这样即使视频CDN直链过期，用户仍可从缓存下载
+    if (result.videoUrl) {
+      try {
+        const { writeFileSync } = await import('fs');
+        const cacheKey = recordId || result.videoUrl.replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+        const tempPath = `/tmp/video_${cacheKey}.mp4`;
+
+        // 构建带正确 headers 的请求
+        const urlObj = new URL(result.videoUrl);
+        const fetchHeaders: Record<string, string> = {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+          'Accept': '*/*',
+          'Accept-Encoding': 'identity',
+        };
+
+        // 根据平台设置 Referer
+        if (urlObj.hostname.includes('douyin') || urlObj.hostname.includes('douyinvod') ||
+            urlObj.hostname.includes('snssdk') || urlObj.hostname.includes('bytevcloud') ||
+            urlObj.hostname.includes('mps-cdn') || urlObj.hostname.includes('bdurl')) {
+          fetchHeaders['Referer'] = 'https://www.douyin.com/';
+          fetchHeaders['Cookie'] = 'ttwid=1';
+        } else if (urlObj.hostname.includes('kuaishou') || urlObj.hostname.includes('ksv') || urlObj.hostname.includes('yximgs')) {
+          fetchHeaders['Referer'] = 'https://www.kuaishou.com/';
+        } else if (urlObj.hostname.includes('xiaohongshu') || urlObj.hostname.includes('xhscdn') || urlObj.hostname.includes('sns-video')) {
+          fetchHeaders['Referer'] = 'https://www.xiaohongshu.com/';
+        } else if (urlObj.hostname.includes('bilibili') || urlObj.hostname.includes('bilivideo') || urlObj.hostname.includes('akamaized')) {
+          fetchHeaders['Referer'] = 'https://www.bilibili.com/';
+        } else if (urlObj.hostname.includes('weibo') || urlObj.hostname.includes('sina') || urlObj.hostname.includes('fvideo')) {
+          fetchHeaders['Referer'] = 'https://m.weibo.cn/';
+        }
+
+        // 手动跟随重定向下载
+        let currentUrl = result.videoUrl;
+        let downloaded = false;
+        for (let redirectCount = 0; redirectCount < 10; redirectCount++) {
+          const resp = await fetch(currentUrl, {
+            headers: { ...fetchHeaders, ...(currentUrl !== result.videoUrl ? {} : {}) },
+            redirect: 'manual',
+            signal: AbortSignal.timeout(30000),
+          });
+
+          if (resp.status >= 300 && resp.status < 400) {
+            const location = resp.headers.get('location');
+            if (location) {
+              currentUrl = new URL(location, currentUrl).href;
+              continue;
+            }
+          }
+
+          if (resp.ok && resp.body) {
+            const arrayBuffer = await resp.arrayBuffer();
+            writeFileSync(tempPath, Buffer.from(arrayBuffer));
+            downloaded = true;
+          }
+          break;
+        }
+
+        if (downloaded) {
+          // 将缓存key传给前端，下载时用这个key而不是原始URL
+          result._cacheKey = recordId || cacheKey;
+        }
+      } catch (cacheError) {
+        // 预下载失败不影响解析结果返回
+        console.error('视频预下载缓存失败:', cacheError instanceof Error ? cacheError.message : cacheError);
+      }
     }
 
     return NextResponse.json({

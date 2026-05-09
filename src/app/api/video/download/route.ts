@@ -14,13 +14,12 @@ function buildHeaders(url: string, range?: string): Record<string, string> {
     'Connection': 'keep-alive',
   };
 
-  // 支持 Range 请求（视频拖动进度条）
   if (range) {
     headers['Range'] = range;
   }
 
   // 根据不同平台设置 Referer 和 Origin
-  if (host.includes('douyin') || host.includes('douyinvod') || host.includes('snssdk') || host.includes('bytevcloud') || host.includes('bytedance') || host.includes('byteimg') || host.includes('bdurl') || host.includes('tiktokcdn')) {
+  if (host.includes('douyin') || host.includes('douyinvod') || host.includes('snssdk') || host.includes('bytevcloud') || host.includes('bytedance') || host.includes('byteimg') || host.includes('bdurl') || host.includes('tiktokcdn') || host.includes('mps-cdn')) {
     headers['Referer'] = 'https://www.douyin.com/';
     headers['Origin'] = 'https://www.douyin.com';
     headers['Cookie'] = 'ttwid=1';
@@ -53,17 +52,15 @@ async function fetchWithRedirects(url: string, maxRedirects = 10, range?: string
 
     const resp = await fetch(currentUrl, {
       headers,
-      redirect: 'manual', // 不自动跟随重定向
+      redirect: 'manual',
       signal: AbortSignal.timeout(30000),
     });
 
-    // 如果是重定向，手动跟随
     if (resp.status === 301 || resp.status === 302 || resp.status === 303 || resp.status === 307 || resp.status === 308) {
       const location = resp.headers.get('location');
       if (!location) {
         throw new Error(`重定向但无 Location 头 (status: ${resp.status})`);
       }
-      // 处理相对路径
       currentUrl = new URL(location, currentUrl).href;
       continue;
     }
@@ -74,14 +71,50 @@ async function fetchWithRedirects(url: string, maxRedirects = 10, range?: string
   throw new Error('重定向次数过多');
 }
 
-// GET - 代理下载/预览视频（解决跨域和防盗链问题）
+// 将视频下载到 /tmp 并返回本地文件路径
+async function downloadToTemp(videoUrl: string, tempPath: string): Promise<{ size: number; contentType: string }> {
+  const resp = await fetchWithRedirects(videoUrl, 10);
+
+  if (!resp.ok) {
+    // 检查 JSON 错误（如 370403）
+    let errorMsg = `视频源请求失败(${resp.status})`;
+    try {
+      const errorData = await resp.json() as { code?: number; message?: string };
+      if (errorData.message) {
+        errorMsg = `视频CDN拒绝访问: ${errorData.message}（错误码: ${errorData.code || resp.status}）`;
+      }
+    } catch {
+      // 非 JSON 响应
+    }
+    throw new Error(errorMsg);
+  }
+
+  const contentType = resp.headers.get('content-type') || 'video/mp4';
+
+  if (!resp.body) {
+    throw new Error('视频数据为空');
+  }
+
+  // 流式写入 /tmp
+  const { writeFileSync } = await import('fs');
+  const arrayBuffer = await resp.arrayBuffer();
+  const buffer = Buffer.from(arrayBuffer);
+  writeFileSync(tempPath, buffer);
+
+  return { size: buffer.length, contentType };
+}
+
+// GET - 代理下载/预览视频
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const videoUrl = searchParams.get('url');
   const title = searchParams.get('title') || 'video';
-  const mode = searchParams.get('mode') || 'download'; // download 或 preview
+  const mode = searchParams.get('mode') || 'download';
+  const videoId = searchParams.get('id'); // 用于缓存
 
-  // 下载模式必须登录，预览模式不要求（<video>标签无法带header）
+  const cacheKey = searchParams.get('cacheKey');
+
+  // 下载模式必须登录
   if (mode === 'download') {
     const auth = await extractAuth(request);
     if (!auth.userId) {
@@ -89,80 +122,89 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  if (!videoUrl) {
+  // 必须提供 url 或 cacheKey
+  if (!videoUrl && !cacheKey) {
     return NextResponse.json({ error: '缺少视频地址' }, { status: 400 });
   }
 
   try {
-    // 获取 Range header（视频拖动进度条时浏览器会发）
-    const range = request.headers.get('range') || undefined;
+    // 尝试从 /tmp 缓存读取（解析时已经预下载）
+    const { existsSync, readFileSync, statSync } = await import('fs');
+    const resolvedCacheKey = cacheKey || videoId || videoUrl!.replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+    const tempPath = `/tmp/video_${resolvedCacheKey}.mp4`;
 
-    // 使用手动重定向的方式请求视频
-    let resp = await fetchWithRedirects(videoUrl, 10, range);
+    let videoBuffer: Buffer;
+    let contentType = 'video/mp4';
 
-    // 如果第一次失败（403/370403），尝试桌面端 UA
-    if (resp.status === 403 || resp.status === 404) {
-      const fallbackHeaders = buildHeaders(videoUrl, range);
-      fallbackHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-      resp = await fetchWithRedirects(videoUrl, 10, range);
-    }
-
-    if (!resp.ok && resp.status !== 206) {
-      // 检查是否返回了 JSON 错误（如 370403）
-      let errorMsg = `视频源请求失败(${resp.status})`;
-      try {
-        const errorData = await resp.json() as { code?: number; message?: string };
-        if (errorData.message) {
-          errorMsg = `视频下载失败: ${errorData.message}（错误码: ${errorData.code || resp.status}）`;
-        }
-      } catch {
-        // 非 JSON 响应，使用默认错误信息
+    if (existsSync(tempPath)) {
+      // 从缓存读取
+      const stat = statSync(tempPath);
+      // 缓存超过30分钟则重新下载（需要有videoUrl才能重新下载）
+      const isExpired = Date.now() - stat.mtimeMs > 30 * 60 * 1000;
+      if (!isExpired || !videoUrl) {
+        videoBuffer = readFileSync(tempPath);
+      } else {
+        // 过期，重新下载
+        const result = await downloadToTemp(videoUrl, tempPath);
+        videoBuffer = readFileSync(tempPath);
+        contentType = result.contentType;
       }
-
-      return NextResponse.json(
-        { error: `${errorMsg}，视频链接可能已过期，请重新解析后再试` },
-        { status: resp.status }
-      );
+    } else if (videoUrl) {
+      // 无缓存，下载到 /tmp
+      const result = await downloadToTemp(videoUrl, tempPath);
+      videoBuffer = readFileSync(tempPath);
+      contentType = result.contentType;
+    } else {
+      return NextResponse.json({ error: '缓存已过期且无法重新下载，请重新解析' }, { status: 404 });
     }
 
-    const contentType = resp.headers.get('content-type') || 'video/mp4';
-    const contentLength = resp.headers.get('content-length');
-    const contentRange = resp.headers.get('content-range');
-    const body = resp.body;
-    const status = resp.status; // 200 或 206（部分内容）
+    // 处理 Range 请求
+    const range = request.headers.get('range');
+    if (range && mode === 'preview') {
+      const fileSize = videoBuffer.length;
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const chunk = videoBuffer.subarray(start, end + 1);
 
-    if (!body) {
-      return NextResponse.json({ error: '视频数据为空' }, { status: 500 });
+      return new NextResponse(new Uint8Array(chunk), {
+        status: 206,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+          'Content-Length': String(chunk.length),
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'public, max-age=1800',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
     }
 
+    // 全量返回
     const responseHeaders: Record<string, string> = {
       'Content-Type': contentType,
-      'Cache-Control': 'no-cache',
+      'Content-Length': String(videoBuffer.length),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=1800',
       'Access-Control-Allow-Origin': '*',
     };
 
-    if (contentLength) {
-      responseHeaders['Content-Length'] = contentLength;
-    }
-
-    // 支持 Range 请求（视频拖动进度条）
-    if (contentRange) {
-      responseHeaders['Content-Range'] = contentRange;
-    }
-
-    // 下载模式设置 Content-Disposition
     if (mode === 'download') {
       const safeTitle = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_').slice(0, 50);
       const fileName = `${safeTitle}.mp4`;
       responseHeaders['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
     }
 
-    return new NextResponse(body, {
-      status,
+    return new NextResponse(new Uint8Array(videoBuffer), {
+      status: 200,
       headers: responseHeaders,
     });
+
   } catch (error) {
     const message = error instanceof Error ? error.message : '下载失败';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      { error: `${message}，视频链接可能已过期，请重新解析后再试` },
+      { status: 500 }
+    );
   }
 }
