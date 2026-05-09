@@ -133,7 +133,7 @@ export default function VideoPage() {
     if (!videoInfo) return '';
     const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
     if (cacheKey) {
-      return `/api/video/download?cache=${encodeURIComponent(cacheKey)}&mode=${mode}`;
+      return `/api/video/download?cacheKey=${encodeURIComponent(cacheKey)}&mode=${mode}`;
     }
     return `/api/video/download?url=${encodeURIComponent(videoInfo.videoUrl)}&mode=${mode}`;
   }, [videoInfo]);
