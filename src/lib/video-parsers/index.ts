@@ -14,7 +14,12 @@ export interface PlatformParser {
   name: string;
   key: string;
   patterns: RegExp[];
-  parse: (url: string) => Promise<ParseResult>;
+  parse: (url: string, options?: ParseOptions) => Promise<ParseResult>;
+}
+
+// 解析选项（可选参数）
+export interface ParseOptions {
+  jimengSessionId?: string;
 }
 
 // 通用请求头 - 模拟移动端浏览器
@@ -425,7 +430,9 @@ const jimengParser: PlatformParser = {
     /jimeng\.jianying\.com/i,
     /jimeng\.com/i,
   ],
-  parse: async (url: string): Promise<ParseResult> => {
+  parse: async (url: string, options?: ParseOptions): Promise<ParseResult> => {
+    const sessionId = options?.jimengSessionId;
+
     // 即梦分享链接格式：https://jimeng.jianying.com/s/xxxxx?t=210
     // Step 1: 跟随短链重定向，获取 creation_id 和参数
     const realUrl = await followRedirect(url, DESKTOP_HEADERS);
@@ -441,7 +448,52 @@ const jimengParser: PlatformParser = {
       throw new Error('无法从即梦分享链接中提取视频ID');
     }
 
-    // Step 2: 尝试 mget_item_info API（不需要签名）
+    // Step 2: 使用 sessionid 调用 mget_item_info API（核心方案）
+    if (sessionId) {
+      try {
+        const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/mget_item_info', {
+          method: 'POST',
+          headers: {
+            ...DESKTOP_HEADERS,
+            'Content-Type': 'application/json',
+            'Referer': 'https://jimeng.jianying.com/',
+            'Cookie': `sessionid=${sessionId}`,
+          },
+          body: JSON.stringify({
+            item_id_list: [creationId],
+            image_info: true,
+            pack_item_opt: true,
+          }),
+        });
+        const apiData = await apiResp.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const items = (apiData?.data?.item_list || apiData?.data?.dto_list || apiData?.data?.list) as any[] | undefined;
+        if (items && items.length > 0) {
+          const item = items[0];
+          const metadata = item.metadata || item;
+          // 提取视频URL（优先无水印 → 有水印 → video_url）
+          const videoUrl = metadata?.download_info?.origin_ending_url
+            || metadata?.download_info?.watermark_ending_url
+            || metadata?.video_url
+            || metadata?.origin_video_url
+            || item.video_url
+            || '';
+          if (videoUrl) {
+            return {
+              title: metadata.title || item.title || metadata.desc || item.desc || '即梦AI视频',
+              author: metadata.author?.nickname || item.author?.nickname || authorId || '即梦用户',
+              platform: 'jimeng',
+              cover: metadata.cover_url || item.cover_url || metadata.poster_url || '',
+              videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
+            };
+          }
+        }
+      } catch {
+        // 带 sessionid 的 API 调用失败，继续尝试其他方式
+      }
+    }
+
+    // Step 3: 无 sessionid 时，尝试不带 Cookie 调用 mget_item_info（可能返回空）
     try {
       const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/mget_item_info', {
         method: 'POST',
@@ -462,9 +514,8 @@ const jimengParser: PlatformParser = {
       if (items && items.length > 0) {
         const item = items[0];
         const metadata = item.metadata || item;
-        // 提取视频URL（优先无水印）
-        const videoUrl = metadata?.download_info?.watermark_ending_url
-          || metadata?.download_info?.origin_ending_url
+        const videoUrl = metadata?.download_info?.origin_ending_url
+          || metadata?.download_info?.watermark_ending_url
           || metadata?.video_url
           || metadata?.origin_video_url
           || item.video_url
@@ -483,46 +534,49 @@ const jimengParser: PlatformParser = {
       // API 调用失败，继续尝试其他方式
     }
 
-    // Step 3: 尝试 get_item_info API
-    try {
-      const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/get_item_info', {
-        method: 'POST',
-        headers: {
-          ...DESKTOP_HEADERS,
-          'Content-Type': 'application/json',
-          'Referer': 'https://jimeng.jianying.com/',
-        },
-        body: JSON.stringify({
-          published_item_id: creationId,
-          image_info: true,
-          pack_item_opt: true,
-          item_not_find_detail: true,
-        }),
-      });
-      const apiData = await apiResp.json();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const data = apiData?.data as any;
-      if (data) {
-        const metadata = data.metadata || data;
-        const videoUrl = metadata?.download_info?.watermark_ending_url
-          || metadata?.download_info?.origin_ending_url
-          || metadata?.video_url
-          || data.video_url || '';
-        if (videoUrl) {
-          return {
-            title: metadata.title || data.title || metadata.desc || '即梦AI视频',
-            author: metadata.author?.nickname || data.author?.nickname || '即梦用户',
-            platform: 'jimeng',
-            cover: metadata.cover_url || data.cover_url || '',
-            videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
-          };
+    // Step 4: 尝试 get_item_info API（带 sessionid）
+    if (sessionId) {
+      try {
+        const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/get_item_info', {
+          method: 'POST',
+          headers: {
+            ...DESKTOP_HEADERS,
+            'Content-Type': 'application/json',
+            'Referer': 'https://jimeng.jianying.com/',
+            'Cookie': `sessionid=${sessionId}`,
+          },
+          body: JSON.stringify({
+            published_item_id: creationId,
+            image_info: true,
+            pack_item_opt: true,
+            item_not_find_detail: true,
+          }),
+        });
+        const apiData = await apiResp.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const data = apiData?.data as any;
+        if (data) {
+          const metadata = data.metadata || data;
+          const videoUrl = metadata?.download_info?.origin_ending_url
+            || metadata?.download_info?.watermark_ending_url
+            || metadata?.video_url
+            || data.video_url || '';
+          if (videoUrl) {
+            return {
+              title: metadata.title || data.title || metadata.desc || '即梦AI视频',
+              author: metadata.author?.nickname || data.author?.nickname || '即梦用户',
+              platform: 'jimeng',
+              cover: metadata.cover_url || data.cover_url || '',
+              videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
+            };
+          }
         }
+      } catch {
+        // get_item_info API 调用失败
       }
-    } catch {
-      // get_item_info API 调用失败
     }
 
-    // Step 4: 尝试抖音中转（即梦视频可能同步到抖音）
+    // Step 5: 尝试抖音中转（即梦视频可能同步到抖音）
     if (creationId) {
       try {
         const douyinShareUrl = `https://www.iesdouyin.com/share/video/${creationId}/`;
@@ -559,73 +613,25 @@ const jimengParser: PlatformParser = {
       }
     }
 
-    // Step 5: 尝试从分享页 HTML 提取数据（SPA 但可能有 SSR 数据）
-    try {
-      const html = await fetchHtml(realUrl, DESKTOP_HEADERS);
-
-      // _ROUTER_DATA
-      const routerMatch = html.match(/window\._ROUTER_DATA\s*=\s*([\s\S]+?)\s*<\/script>/);
-      if (routerMatch) {
-        try {
-          const routerData = JSON.parse(routerMatch[1].replace(/undefined/g, 'null'));
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const loaderData = routerData?.loaderData as any;
-          if (loaderData) {
-            for (const key of Object.keys(loaderData)) {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const page = loaderData[key] as any;
-              if (page?.videoInfo || page?.video_info || page?.videoDetail) {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const videoInfo = page.videoInfo || page.video_info || page.videoDetail;
-                const videoUrl = videoInfo?.videoUrl || videoInfo?.video_url
-                  || videoInfo?.originVideoUrl || videoInfo?.playUrl || '';
-                if (videoUrl) {
-                  return {
-                    title: videoInfo.title || videoInfo.desc || '即梦AI视频',
-                    author: videoInfo.author?.nickname || '即梦用户',
-                    platform: 'jimeng',
-                    cover: videoInfo.coverUrl || videoInfo.cover_url || '',
-                    videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
-                  };
-                }
-              }
-            }
-          }
-        } catch {
-          // _ROUTER_DATA 解析失败
-        }
-      }
-
-      // og:video
-      const ogVideoMatch = html.match(/property=["']og:video["']\s+content=["']([^"']+)["']/i)
-        || html.match(/content=["']([^"']+)["']\s+property=["']og:video["']/i);
-      if (ogVideoMatch) {
-        const titleMatch = html.match(/property=["']og:title["']\s+content=["']([^"']+)["']/i);
-        const coverMatch = html.match(/property=["']og:image["']\s+content=["']([^"']+)["']/i);
-        return {
-          title: titleMatch?.[1] || '即梦AI视频',
-          author: '即梦用户',
-          platform: 'jimeng',
-          cover: coverMatch?.[1] || '',
-          videoUrl: ogVideoMatch[1],
-        };
-      }
-    } catch {
-      // HTML 解析失败
-    }
-
     // 所有方式都失败了
-    const tips = [
-      '即梦视频暂时无法从服务端直接解析（API有签名保护）',
-      '建议尝试以下方式：',
-      '1. 在即梦App中直接下载（右下角下载按钮）',
-      '2. 使用浏览器扩展（如猫抓插件）捕获视频源',
-      '3. 将视频分享到抖音后，使用抖音链接解析',
-    ];
-    if (shareToken) {
-      tips.push(`\n视频ID: ${creationId}，类型: ${itemType || '未知'}`);
+    if (!sessionId) {
+      throw new Error(
+        '即梦视频解析需要配置 SessionID\n' +
+        '请点击"即梦设置"按钮，按提示获取并填入 SessionID\n\n' +
+        '获取方法：\n' +
+        '1. 在浏览器中登录即梦AI (jimeng.jianying.com)\n' +
+        '2. 按 F12 打开开发者工具 → 应用 → Cookie\n' +
+        '3. 找到 jimeng.jianying.com 下的 sessionid\n' +
+        '4. 复制 sessionid 的值填入设置中'
+      );
     }
-    throw new Error(tips.join('\n'));
+    throw new Error(
+      '即梦视频解析失败，可能原因：\n' +
+      '1. SessionID 已过期，请重新获取\n' +
+      `2. 视频(ID: ${creationId})不存在或为私有内容\n` +
+      `3. 视频类型(${itemType || '未知'})暂不支持\n\n` +
+      '建议：更新 SessionID 后重试，或在即梦App中直接下载'
+    );
   },
 };
 
@@ -778,13 +784,13 @@ export function identifyPlatform(url: string): PlatformParser | null {
 /**
  * 解析视频链接
  */
-export async function parseVideoUrl(url: string): Promise<ParseResult> {
+export async function parseVideoUrl(url: string, options?: ParseOptions): Promise<ParseResult> {
   const parser = identifyPlatform(url);
   if (!parser) {
     throw new Error('暂不支持该平台，当前支持：抖音、快手、小红书、B站、微博、皮皮虾、即梦、微信视频号');
   }
 
-  return parser.parse(url);
+  return parser.parse(url, options);
 }
 
 /**

@@ -18,7 +18,16 @@ import {
   Music,
   LogIn,
   Trash2,
+  Settings,
 } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 
 interface VideoInfo {
   title: string;
@@ -61,6 +70,46 @@ export default function VideoPage() {
   const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [jimengSessionId, setJimengSessionId] = useState('');
+  const [jimengConfigOpen, setJimengConfigOpen] = useState(false);
+  const [savingJimeng, setSavingJimeng] = useState(false);
+
+  // 加载即梦配置
+  const loadJimengConfig = useCallback(async () => {
+    try {
+      const resp = await authFetch('/api/video/jimeng-config');
+      if (resp.ok) {
+        const result = await resp.json();
+        if (result.success && result.data) {
+          setJimengSessionId(result.data.session_id || '');
+        }
+      }
+    } catch {
+      // 静默失败
+    }
+  }, []);
+
+  // 保存即梦配置
+  const saveJimengConfig = async () => {
+    setSavingJimeng(true);
+    try {
+      const resp = await authFetch('/api/video/jimeng-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: jimengSessionId.trim() }),
+      });
+      const result = await resp.json();
+      if (result.success) {
+        setJimengConfigOpen(false);
+      } else {
+        alert(result.error || '保存失败');
+      }
+    } catch {
+      alert('保存失败，请重试');
+    } finally {
+      setSavingJimeng(false);
+    }
+  };
 
   // 加载历史记录
   const loadHistory = useCallback(async () => {
@@ -80,8 +129,9 @@ export default function VideoPage() {
   useEffect(() => {
     if (isAuthenticated) {
       loadHistory();
+      loadJimengConfig();
     }
-  }, [isAuthenticated, loadHistory]);
+  }, [isAuthenticated, loadHistory, loadJimengConfig]);
 
   // 解析链接
   const handleParse = useCallback(async () => {
@@ -227,6 +277,50 @@ export default function VideoPage() {
           <Film className="w-5 h-5" />
           视频去水印
         </h1>
+        <div className="ml-auto">
+          <Dialog open={jimengConfigOpen} onOpenChange={setJimengConfigOpen}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground">
+                <Settings className="w-4 h-4" />
+                即梦配置
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>即梦 SessionID 配置</DialogTitle>
+                <DialogDescription className="space-y-2 text-left">
+                  <p>即梦视频解析需要登录态才能获取视频信息。请按以下步骤获取 SessionID：</p>
+                  <ol className="list-decimal list-inside space-y-1 text-sm">
+                    <li>在电脑浏览器中打开即梦网站并登录</li>
+                    <li>按 F12 打开开发者工具</li>
+                    <li>切换到 Application（应用）标签</li>
+                    <li>在左侧找到 Cookies → jimeng.jianying.com</li>
+                    <li>找到名为 <code className="bg-muted px-1 rounded text-xs">sessionid</code> 的 Cookie</li>
+                    <li>复制其值粘贴到下方输入框</li>
+                  </ol>
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 pt-2">
+                <Input
+                  placeholder="粘贴即梦 sessionid..."
+                  value={jimengSessionId}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setJimengSessionId(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  SessionID 仅保存在您的账号中，不会分享给他人。如 SessionID 过期，重新获取替换即可。
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setJimengConfigOpen(false)}>
+                    取消
+                  </Button>
+                  <Button size="sm" onClick={saveJimengConfig} disabled={savingJimeng}>
+                    {savingJimeng ? <Loader2 className="w-4 h-4 animate-spin" /> : '保存'}
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
       </header>
 
       <div className="max-w-3xl mx-auto p-6 space-y-6">
