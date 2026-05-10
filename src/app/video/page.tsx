@@ -142,34 +142,43 @@ export default function VideoPage() {
     return url;
   }, [videoInfo]);
 
-  // 下载视频（直接导航方式，避免大文件blob内存问题）
-  const handleDownload = useCallback((videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
+  // 下载视频（先验证认证，再用 <a download> 触发浏览器原生流式下载）
+  const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
     if (!videoInfo) return;
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
-    if (!token) {
-      setError('请先登录后再下载');
-      return;
-    }
+    setError(null);
     const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
-    let proxyUrl = `/api/video/download?mode=download&type=${type}`;
-    if (cacheKey) {
-      proxyUrl += `&cacheKey=${encodeURIComponent(cacheKey)}`;
-    }
-    if (videoUrl) {
-      proxyUrl += `&url=${encodeURIComponent(videoUrl)}`;
-    }
-    proxyUrl += `&title=${encodeURIComponent(title)}`;
-    proxyUrl += `&token=${encodeURIComponent(token)}`;
 
-    // 使用隐藏 iframe 触发下载，避免页面跳转和认证失败时打开新标签
-    let iframe = document.getElementById('video-download-iframe') as HTMLIFrameElement | null;
-    if (!iframe) {
-      iframe = document.createElement('iframe');
-      iframe.id = 'video-download-iframe';
-      iframe.style.display = 'none';
-      document.body.appendChild(iframe);
+    try {
+      // 先用 authFetch 验证认证状态（轻量级检查）
+      const checkResp = await authFetch('/api/video/parse');
+      if (checkResp.status === 401) {
+        setError('请先登录后再下载');
+        return;
+      }
+
+      // 认证通过，构造带 token 的下载 URL，用 <a download> 触发浏览器原生流式下载
+      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
+      let proxyUrl = `/api/video/download?mode=download&type=${type}`;
+      if (cacheKey) {
+        proxyUrl += `&cacheKey=${encodeURIComponent(cacheKey)}`;
+      }
+      if (videoUrl) {
+        proxyUrl += `&url=${encodeURIComponent(videoUrl)}`;
+      }
+      proxyUrl += `&title=${encodeURIComponent(title)}`;
+      if (token) {
+        proxyUrl += `&token=${encodeURIComponent(token)}`;
+      }
+
+      const link = document.createElement('a');
+      link.href = proxyUrl;
+      link.download = `${title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_')}${type === 'audio' ? '.mp3' : '.mp4'}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch {
+      setError('下载失败，请稍后重试');
     }
-    iframe.src = proxyUrl;
   }, [videoInfo]);
 
   // 从历史记录加载
