@@ -11,6 +11,11 @@ function getCdnRequestHeaders(urlStr: string): Record<string, string> {
     return {};
   }
 
+  // 即梦CDN（字节系，与抖音类似，不带自定义header）
+  if (host.includes('jianying.com') || host.includes('jimeng.com') || host.includes('volcengine.com')) {
+    return {};
+  }
+
   // 快手CDN
   if (host.includes('kuaishou') || host.includes('yximgs.com')) {
     return { 'Referer': 'https://www.kuaishou.com/' };
@@ -32,6 +37,11 @@ function getCdnRequestHeaders(urlStr: string): Record<string, string> {
   // 微博CDN
   if (host.includes('weibo') || host.includes('f.video.alibabacdn.com')) {
     return { 'Referer': 'https://weibo.com/' };
+  }
+
+  // 微信视频号CDN：不带自定义header
+  if (host.includes('finder.video.qq.com') || host.includes('video.qq.com') || host.includes('weixin.qq.com')) {
+    return {};
   }
 
   // 默认：不带自定义header

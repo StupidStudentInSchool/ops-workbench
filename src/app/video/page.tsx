@@ -49,6 +49,8 @@ const PLATFORM_NAMES: Record<string, string> = {
   bilibili: 'B站',
   weibo: '微博',
   pipix: '皮皮虾',
+  jimeng: '即梦',
+  wechat: '微信视频号',
 };
 
 export default function VideoPage() {
@@ -238,7 +240,7 @@ export default function VideoPage() {
           <CardContent className="space-y-3">
             <div className="flex gap-2">
               <Input
-                placeholder="粘贴分享内容或视频链接，如：5.23 复制打开抖音，看看...https://v.douyin.com/xxx/"
+                placeholder="粘贴分享内容或视频链接，支持：抖音、即梦、小红书、微信视频号、快手、B站、微博、皮皮虾"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={(e) => {
@@ -391,7 +393,7 @@ export default function VideoPage() {
             <CardTitle className="text-base">使用说明</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground space-y-2">
-            <p>1. 在抖音、快手等平台找到视频，点击分享复制链接</p>
+            <p>1. 在抖音、即梦、小红书、微信视频号等平台找到视频，点击分享复制链接</p>
             <p>2. 将链接粘贴到上方输入框，点击解析</p>
             <p>3. 解析成功后即可预览和下载无水印视频</p>
             <div className="mt-3 pt-3 border-t text-xs">

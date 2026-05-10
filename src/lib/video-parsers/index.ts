@@ -417,6 +417,254 @@ const pipixParser: PlatformParser = {
   },
 };
 
+// ─── 即梦 ────────────────────────────────────────
+const jimengParser: PlatformParser = {
+  name: '即梦',
+  key: 'jimeng',
+  patterns: [
+    /jimeng\.jianying\.com/i,
+    /jimeng\.com/i,
+  ],
+  parse: async (url: string): Promise<ParseResult> => {
+    // 即梦分享链接格式：https://jimeng.jianying.com/v/xxxxx 或 /share/xxxxx
+    // 跟随重定向获取真实 URL
+    const realUrl = await followRedirect(url, DESKTOP_HEADERS);
+
+    // 获取页面 HTML
+    const html = await fetchHtml(realUrl, DESKTOP_HEADERS);
+
+    // 尝试从页面中的 JSON 数据提取视频信息
+    // 即梦是字节系产品，页面可能使用 _ROUTER_DATA 或 __INITIAL_DATA__ 等嵌入数据
+    const routerMatch = html.match(/window\._ROUTER_DATA\s*=\s*([\s\S]+?)\s*<\/script>/);
+    if (routerMatch) {
+      try {
+        const routerData = JSON.parse(routerMatch[1].replace(/undefined/g, 'null'));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const loaderData = routerData?.loaderData as any;
+        if (loaderData) {
+          for (const key of Object.keys(loaderData)) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const page = loaderData[key] as any;
+            // 查找视频相关数据
+            if (page?.videoInfo || page?.video_info || page?.videoDetail) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const videoInfo = page.videoInfo || page.video_info || page.videoDetail;
+              const videoUrl = videoInfo?.videoUrl || videoInfo?.video_url
+                || videoInfo?.originVideoUrl || videoInfo?.origin_video_url
+                || videoInfo?.playUrl || videoInfo?.play_url || '';
+              if (videoUrl) {
+                return {
+                  title: videoInfo.title || videoInfo.desc || '即梦AI视频',
+                  author: videoInfo.author?.nickname || videoInfo.authorName || '即梦用户',
+                  platform: 'jimeng',
+                  cover: videoInfo.coverUrl || videoInfo.cover_url || videoInfo.posterUrl || '',
+                  videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
+                };
+              }
+            }
+            // 尝试从 item_list 中获取（与抖音类似）
+            if (page?.videoInfoRes?.item_list?.[0]) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const item = page.videoInfoRes.item_list[0] as any;
+              const playUrl: string = item.video?.play_addr?.url_list?.[0] || '';
+              const videoUrl = playUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, '');
+              if (videoUrl) {
+                return {
+                  title: (item.desc as string) || '即梦AI视频',
+                  author: item.author?.nickname || '即梦用户',
+                  platform: 'jimeng',
+                  cover: item.video?.cover?.url_list?.[0] || '',
+                  videoUrl,
+                };
+              }
+            }
+          }
+        }
+      } catch {
+        // _ROUTER_DATA 解析失败，继续尝试其他方式
+      }
+    }
+
+    // 备选：从 __NEXT_DATA__ 提取
+    const nextMatch = html.match(/__NEXT_DATA__\s*=\s*([\s\S]+?)\s*<\/script>/);
+    if (nextMatch) {
+      try {
+        const nextData = JSON.parse(nextMatch[1].replace(/undefined/g, 'null'));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const props = nextData?.props?.pageProps as any;
+        if (props) {
+          const videoUrl = props.videoUrl || props.video_url
+            || props.videoInfo?.videoUrl || props.videoInfo?.video_url
+            || props.detail?.videoUrl || props.detail?.video_url || '';
+          if (videoUrl) {
+            return {
+              title: props.title || props.videoInfo?.title || '即梦AI视频',
+              author: props.author?.nickname || props.videoInfo?.authorName || '即梦用户',
+              platform: 'jimeng',
+              cover: props.coverUrl || props.videoInfo?.coverUrl || '',
+              videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
+            };
+          }
+        }
+      } catch {
+        // __NEXT_DATA__ 解析失败
+      }
+    }
+
+    // 备选：从页面 HTML 直接提取 video 标签或 og:video
+    const ogVideoMatch = html.match(/property=["']og:video["']\s+content=["']([^"']+)["']/i)
+      || html.match(/content=["']([^"']+)["']\s+property=["']og:video["']/i);
+    if (ogVideoMatch) {
+      const titleMatch = html.match(/property=["']og:title["']\s+content=["']([^"']+)["']/i);
+      const coverMatch = html.match(/property=["']og:image["']\s+content=["']([^"']+)["']/i);
+      return {
+        title: titleMatch?.[1] || '即梦AI视频',
+        author: '即梦用户',
+        platform: 'jimeng',
+        cover: coverMatch?.[1] || '',
+        videoUrl: ogVideoMatch[1],
+      };
+    }
+
+    // 备选：提取 <video> 标签 src
+    const videoTagMatch = html.match(/<video[^>]+src=["']([^"']+)["']/i);
+    if (videoTagMatch) {
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/);
+      return {
+        title: titleMatch?.[1]?.replace(/ - 即梦.*/, '') || '即梦AI视频',
+        author: '即梦用户',
+        platform: 'jimeng',
+        cover: '',
+        videoUrl: videoTagMatch[1],
+      };
+    }
+
+    throw new Error('即梦视频解析失败，平台可能更新了页面结构，请稍后重试');
+  },
+};
+
+// ─── 微信视频号 ────────────────────────────────────────
+const wechatParser: PlatformParser = {
+  name: '微信视频号',
+  key: 'wechat',
+  patterns: [
+    /channels\.weixin\.qq\.com/i,
+    /video\.qq\.com\/.*weixin/i,
+    /finder\.video\.qq\.com/i,
+    /weixin\.qq\.com\/.*channel/i,
+  ],
+  parse: async (url: string): Promise<ParseResult> => {
+    // 微信视频号链接格式通常为：
+    // https://channels.weixin.qq.com/xxxxx
+    // 或从微信分享中获取的链接
+    const realUrl = await followRedirect(url, DESKTOP_HEADERS);
+
+    const html = await fetchHtml(realUrl, DESKTOP_HEADERS);
+
+    // 尝试从页面的 JSON 数据中提取视频信息
+    // 微信视频号页面通常将数据嵌入在 script 标签中
+    const dataMatch = html.match(/window\.__INITIAL_STATE__\s*=\s*([\s\S]+?)\s*<\/script>/);
+    if (dataMatch) {
+      try {
+        const stateData = JSON.parse(dataMatch[1].replace(/undefined/g, 'null'));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const finderData = stateData?.finderDetailData as any || stateData?.data as any;
+        if (finderData) {
+          const videoUrl = finderData.videoUrl || finderData.video_url
+            || finderData.playUrl || finderData.play_url
+            || finderData.mediaUrl || finderData.media_url || '';
+          if (videoUrl) {
+            return {
+              title: finderData.title || finderData.desc || '微信视频号',
+              author: finderData.nickname || finderData.authorName || '微信用户',
+              platform: 'wechat',
+              cover: finderData.coverUrl || finderData.cover_url || finderData.posterUrl || '',
+              videoUrl,
+            };
+          }
+        }
+        // 尝试从 objectInfo 中提取
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const objectInfo = stateData?.objectInfo as any || stateData?.feed?.[0] as any;
+        if (objectInfo) {
+          const videoUrl = objectInfo.videoUrl || objectInfo.video_url
+            || objectInfo.media?.videoUrl || objectInfo.media?.video_url || '';
+          if (videoUrl) {
+            return {
+              title: objectInfo.title || objectInfo.desc || '微信视频号',
+              author: objectInfo.nickname || objectInfo.author?.nickname || '微信用户',
+              platform: 'wechat',
+              cover: objectInfo.coverUrl || objectInfo.cover_url || '',
+              videoUrl,
+            };
+          }
+        }
+      } catch {
+        // INITIAL_STATE 解析失败
+      }
+    }
+
+    // 尝试从 window.__NEXT_DATA__ 提取
+    const nextMatch = html.match(/__NEXT_DATA__\s*=\s*([\s\S]+?)\s*<\/script>/);
+    if (nextMatch) {
+      try {
+        const nextData = JSON.parse(nextMatch[1].replace(/undefined/g, 'null'));
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const props = nextData?.props?.pageProps as any;
+        if (props) {
+          const videoUrl = props.videoUrl || props.video_url
+            || props.detail?.videoUrl || props.detail?.video_url || '';
+          if (videoUrl) {
+            return {
+              title: props.title || props.detail?.title || '微信视频号',
+              author: props.nickname || props.detail?.nickname || '微信用户',
+              platform: 'wechat',
+              cover: props.coverUrl || props.detail?.coverUrl || '',
+              videoUrl,
+            };
+          }
+        }
+      } catch {
+        // __NEXT_DATA__ 解析失败
+      }
+    }
+
+    // 尝试从 og:video meta 标签提取
+    const ogVideoMatch = html.match(/property=["']og:video["']\s+content=["']([^"']+)["']/i)
+      || html.match(/content=["']([^"']+)["']\s+property=["']og:video["']/i);
+    if (ogVideoMatch) {
+      const titleMatch = html.match(/property=["']og:title["']\s+content=["']([^"']+)["']/i);
+      const coverMatch = html.match(/property=["']og:image["']\s+content=["']([^"']+)["']/i);
+      return {
+        title: titleMatch?.[1] || '微信视频号',
+        author: '微信用户',
+        platform: 'wechat',
+        cover: coverMatch?.[1] || '',
+        videoUrl: ogVideoMatch[1],
+      };
+    }
+
+    // 尝试从页面 HTML 中直接提取视频源
+    const videoTagMatch = html.match(/<video[^>]+src=["']([^"']+)["']/i);
+    const videoSrcMatch = html.match(/src=["']([^"']*finder\.video\.qq\.com[^"']*)["']/i)
+      || html.match(/src=["']([^"']*video\.qq\.com[^"']*\.mp4[^"']*)["']/i);
+    const videoUrl = videoTagMatch?.[1] || videoSrcMatch?.[1] || '';
+
+    if (videoUrl) {
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/);
+      return {
+        title: titleMatch?.[1]?.replace(/ - 微信.*/, '') || '微信视频号',
+        author: '微信用户',
+        platform: 'wechat',
+        cover: '',
+        videoUrl,
+      };
+    }
+
+    throw new Error('微信视频号解析失败。微信视频号有较强的反爬机制，建议尝试从微信中复制视频链接后再试，或使用浏览器开发者工具获取视频地址');
+  },
+};
+
 // ─── 解析器注册 ──────────────────────────────────
 const ALL_PARSERS: PlatformParser[] = [
   douyinParser,
@@ -425,6 +673,8 @@ const ALL_PARSERS: PlatformParser[] = [
   bilibiliParser,
   weiboParser,
   pipixParser,
+  jimengParser,
+  wechatParser,
 ];
 
 /**
@@ -445,7 +695,7 @@ export function identifyPlatform(url: string): PlatformParser | null {
 export async function parseVideoUrl(url: string): Promise<ParseResult> {
   const parser = identifyPlatform(url);
   if (!parser) {
-    throw new Error('暂不支持该平台，当前支持：抖音、快手、小红书、B站、微博、皮皮虾');
+    throw new Error('暂不支持该平台，当前支持：抖音、快手、小红书、B站、微博、皮皮虾、即梦、微信视频号');
   }
 
   return parser.parse(url);
