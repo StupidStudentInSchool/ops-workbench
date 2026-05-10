@@ -265,9 +265,9 @@ export default function VideoPage() {
 
         {/* 错误提示 */}
         {error && (
-          <div className="flex items-center gap-2 p-4 border border-destructive/50 rounded-lg bg-destructive/5 text-sm text-destructive">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            {error}
+          <div className="flex items-start gap-2 p-4 border border-destructive/50 rounded-lg bg-destructive/5 text-sm text-destructive">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="whitespace-pre-line">{error}</div>
           </div>
         )}
 
