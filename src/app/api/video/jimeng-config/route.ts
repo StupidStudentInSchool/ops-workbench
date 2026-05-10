@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractAuth } from '@/lib/auth-helper';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 
-// GET: 获取当前用户的即梦 sessionid 配置
+// GET: 获取当前用户的即梦 Cookie 配置
 export async function GET(request: NextRequest) {
   const auth = await extractAuth(request);
   if (!auth.userId) {
@@ -22,13 +22,13 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     success: true,
     data: {
-      session_id: data?.session_id || '',
+      cookie: data?.session_id || '',
       updated_at: data?.updated_at || null,
     },
   });
 }
 
-// POST: 保存即梦 sessionid
+// POST: 保存即梦 Cookie
 export async function POST(request: NextRequest) {
   const auth = await extractAuth(request);
   if (!auth.userId) {
@@ -36,20 +36,20 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json();
-  const sessionId = (body.session_id || '').trim();
+  const cookie = (body.cookie || body.session_id || '').trim();
 
-  if (!sessionId) {
-    return NextResponse.json({ error: 'SessionID 不能为空' }, { status: 400 });
+  if (!cookie) {
+    return NextResponse.json({ error: 'Cookie 不能为空' }, { status: 400 });
   }
 
-  if (sessionId.length < 10) {
-    return NextResponse.json({ error: 'SessionID 格式不正确' }, { status: 400 });
+  if (cookie.length < 10) {
+    return NextResponse.json({ error: 'Cookie 格式不正确，请复制完整的 Cookie 字符串' }, { status: 400 });
   }
 
   const { error } = await getSupabaseClient()
     .from('jimeng_config')
     .upsert(
-      { user_id: auth.userId, session_id: sessionId, updated_at: new Date().toISOString() },
+      { user_id: auth.userId, session_id: cookie, updated_at: new Date().toISOString() },
       { onConflict: 'user_id' }
     );
 
@@ -57,10 +57,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '保存配置失败' }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true, message: 'SessionID 保存成功' });
+  return NextResponse.json({ success: true, message: 'Cookie 保存成功' });
 }
 
-// DELETE: 删除即梦 sessionid
+// DELETE: 删除即梦 Cookie
 export async function DELETE(request: NextRequest) {
   const auth = await extractAuth(request);
   if (!auth.userId) {
@@ -76,5 +76,5 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: '删除配置失败' }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true, message: 'SessionID 已删除' });
+  return NextResponse.json({ success: true, message: 'Cookie 已删除' });
 }

@@ -70,7 +70,7 @@ export default function VideoPage() {
   const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [jimengSessionId, setJimengSessionId] = useState('');
+  const [jimengCookie, setJimengCookie] = useState('');
   const [jimengConfigOpen, setJimengConfigOpen] = useState(false);
   const [savingJimeng, setSavingJimeng] = useState(false);
 
@@ -81,7 +81,7 @@ export default function VideoPage() {
       if (resp.ok) {
         const result = await resp.json();
         if (result.success && result.data) {
-          setJimengSessionId(result.data.session_id || '');
+          setJimengCookie(result.data.cookie || '');
         }
       }
     } catch {
@@ -96,7 +96,7 @@ export default function VideoPage() {
       const resp = await authFetch('/api/video/jimeng-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: jimengSessionId.trim() }),
+        body: JSON.stringify({ cookie: jimengCookie.trim() }),
       });
       const result = await resp.json();
       if (result.success) {
@@ -285,37 +285,55 @@ export default function VideoPage() {
                 即梦配置
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-w-lg">
               <DialogHeader>
-                <DialogTitle>即梦 SessionID 配置</DialogTitle>
+                <DialogTitle>即梦 Cookie 配置</DialogTitle>
                 <DialogDescription className="space-y-2 text-left">
-                  <p>即梦视频解析需要登录态才能获取视频信息。请按以下步骤获取 SessionID：</p>
+                  <p>即梦视频解析需要登录态的 Cookie 才能获取视频信息。请按以下步骤获取：</p>
                   <ol className="list-decimal list-inside space-y-1 text-sm">
-                    <li>在电脑浏览器中打开即梦网站并登录</li>
-                    <li>按 F12 打开开发者工具</li>
-                    <li>切换到 Application（应用）标签</li>
-                    <li>在左侧找到 Cookies → jimeng.jianying.com</li>
-                    <li>找到名为 <code className="bg-muted px-1 rounded text-xs">sessionid</code> 的 Cookie</li>
-                    <li>复制其值粘贴到下方输入框</li>
+                    <li>在电脑浏览器中打开 <code className="bg-muted px-1 rounded text-xs">jimeng.jianying.com</code> 并登录</li>
+                    <li>按 <kbd className="bg-muted px-1.5 py-0.5 rounded text-xs">F12</kbd> 打开开发者工具</li>
+                    <li>切换到 <b>网络(Network)</b> 标签，刷新页面</li>
+                    <li>点击任意一个请求，在请求头中找到 <code className="bg-muted px-1 rounded text-xs">Cookie</code></li>
+                    <li>复制 <b>整行 Cookie 值</b> 粘贴到下方</li>
                   </ol>
+                  <p className="text-xs text-muted-foreground pt-1">
+                    提示：也可以在 Application → Cookies 中逐个复制，用分号连接。但直接复制请求头中的 Cookie 最简单。
+                  </p>
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3 pt-2">
-                <Input
-                  placeholder="粘贴即梦 sessionid..."
-                  value={jimengSessionId}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setJimengSessionId(e.target.value)}
+                <textarea
+                  className="w-full min-h-[80px] rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 resize-y font-mono"
+                  placeholder="粘贴完整的 Cookie 字符串，如：sessionid=xxx; sid_tt=xxx; uid_tt=xxx; ..."
+                  value={jimengCookie}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setJimengCookie(e.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">
-                  SessionID 仅保存在您的账号中，不会分享给他人。如 SessionID 过期，重新获取替换即可。
+                  Cookie 仅保存在您的账号中，不会分享给他人。如 Cookie 过期，重新获取替换即可。
                 </p>
-                <div className="flex justify-end gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setJimengConfigOpen(false)}>
-                    取消
+                <div className="flex justify-between gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={async () => {
+                      try {
+                        await authFetch('/api/video/jimeng-config', { method: 'DELETE' });
+                        setJimengCookie('');
+                      } catch { /* ignore */ }
+                    }}
+                  >
+                    清除 Cookie
                   </Button>
-                  <Button size="sm" onClick={saveJimengConfig} disabled={savingJimeng}>
-                    {savingJimeng ? <Loader2 className="w-4 h-4 animate-spin" /> : '保存'}
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => setJimengConfigOpen(false)}>
+                      取消
+                    </Button>
+                    <Button size="sm" onClick={saveJimengConfig} disabled={savingJimeng}>
+                      {savingJimeng ? <Loader2 className="w-4 h-4 animate-spin" /> : '保存'}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </DialogContent>

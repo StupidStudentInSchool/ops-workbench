@@ -19,7 +19,7 @@ export interface PlatformParser {
 
 // 解析选项（可选参数）
 export interface ParseOptions {
-  jimengSessionId?: string;
+  jimengCookie?: string; // 即梦完整 Cookie 字符串
 }
 
 // 通用请求头 - 模拟移动端浏览器
@@ -431,7 +431,7 @@ const jimengParser: PlatformParser = {
     /jimeng\.com/i,
   ],
   parse: async (url: string, options?: ParseOptions): Promise<ParseResult> => {
-    const sessionId = options?.jimengSessionId;
+    const rawCookie = options?.jimengCookie?.trim();
 
     // 即梦分享链接格式：https://jimeng.jianying.com/s/xxxxx?t=210
     // Step 1: 跟随短链重定向，获取 creation_id 和参数
@@ -441,15 +441,26 @@ const jimengParser: PlatformParser = {
     const urlObj = new URL(realUrl);
     const creationId = urlObj.searchParams.get('id') || '';
     const itemType = urlObj.searchParams.get('itemType') || '';
-    const shareToken = urlObj.searchParams.get('share_token') || '';
     const authorId = urlObj.searchParams.get('author_id') || '';
 
     if (!creationId) {
       throw new Error('无法从即梦分享链接中提取视频ID');
     }
 
-    // Step 2: 使用 sessionid 调用 mget_item_info API（核心方案）
-    if (sessionId) {
+    // 构建 Cookie header：智能识别用户粘贴的是纯 sessionid 值还是完整 cookie 字符串
+    let cookieHeader = '';
+    if (rawCookie) {
+      if (rawCookie.includes('=')) {
+        // 包含 "=" 说明是完整 cookie 字符串（如 "sessionid=xxx; sid_tt=xxx"）
+        cookieHeader = rawCookie;
+      } else {
+        // 纯 sessionid 值，自动包装
+        cookieHeader = `sessionid=${rawCookie}; sessionid_ss=${rawCookie}; sid_tt=${rawCookie}`;
+      }
+    }
+
+    // Step 2: 使用 Cookie 调用 mget_item_info API（核心方案）
+    if (cookieHeader) {
       try {
         const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/mget_item_info', {
           method: 'POST',
@@ -457,7 +468,7 @@ const jimengParser: PlatformParser = {
             ...DESKTOP_HEADERS,
             'Content-Type': 'application/json',
             'Referer': 'https://jimeng.jianying.com/',
-            'Cookie': `sessionid=${sessionId}`,
+            'Cookie': cookieHeader,
           },
           body: JSON.stringify({
             item_id_list: [creationId],
@@ -489,11 +500,11 @@ const jimengParser: PlatformParser = {
           }
         }
       } catch {
-        // 带 sessionid 的 API 调用失败，继续尝试其他方式
+        // 带 Cookie 的 API 调用失败，继续尝试其他方式
       }
     }
 
-    // Step 3: 无 sessionid 时，尝试不带 Cookie 调用 mget_item_info（可能返回空）
+    // Step 3: 无 Cookie 时，尝试不带 Cookie 调用 mget_item_info（可能返回空）
     try {
       const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/mget_item_info', {
         method: 'POST',
@@ -534,8 +545,8 @@ const jimengParser: PlatformParser = {
       // API 调用失败，继续尝试其他方式
     }
 
-    // Step 4: 尝试 get_item_info API（带 sessionid）
-    if (sessionId) {
+    // Step 4: 尝试 get_item_info API（带 Cookie）
+    if (cookieHeader) {
       try {
         const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/get_item_info', {
           method: 'POST',
@@ -543,7 +554,7 @@ const jimengParser: PlatformParser = {
             ...DESKTOP_HEADERS,
             'Content-Type': 'application/json',
             'Referer': 'https://jimeng.jianying.com/',
-            'Cookie': `sessionid=${sessionId}`,
+            'Cookie': cookieHeader,
           },
           body: JSON.stringify({
             published_item_id: creationId,
@@ -614,23 +625,24 @@ const jimengParser: PlatformParser = {
     }
 
     // 所有方式都失败了
-    if (!sessionId) {
+    if (!rawCookie) {
       throw new Error(
-        '即梦视频解析需要配置 SessionID\n' +
-        '请点击"即梦设置"按钮，按提示获取并填入 SessionID\n\n' +
+        '即梦视频解析需要配置 Cookie\n' +
+        '请点击"即梦设置"按钮，按提示获取并填入 Cookie\n\n' +
         '获取方法：\n' +
         '1. 在浏览器中登录即梦AI (jimeng.jianying.com)\n' +
-        '2. 按 F12 打开开发者工具 → 应用 → Cookie\n' +
-        '3. 找到 jimeng.jianying.com 下的 sessionid\n' +
-        '4. 复制 sessionid 的值填入设置中'
+        '2. 按 F12 打开开发者工具 → 网络(Network)标签\n' +
+        '3. 刷新页面，点击任意请求\n' +
+        '4. 在请求头中找到 Cookie，复制完整值\n' +
+        '5. 粘贴到设置中'
       );
     }
     throw new Error(
       '即梦视频解析失败，可能原因：\n' +
-      '1. SessionID 已过期，请重新获取\n' +
+      '1. Cookie 已过期，请重新获取\n' +
       `2. 视频(ID: ${creationId})不存在或为私有内容\n` +
       `3. 视频类型(${itemType || '未知'})暂不支持\n\n` +
-      '建议：更新 SessionID 后重试，或在即梦App中直接下载'
+      '建议：更新 Cookie 后重试，或在即梦App中直接下载'
     );
   },
 };
