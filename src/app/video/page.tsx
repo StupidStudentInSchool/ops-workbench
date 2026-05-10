@@ -142,44 +142,19 @@ export default function VideoPage() {
     return url;
   }, [videoInfo]);
 
-  // 下载视频（先验证认证，再用 <a download> 触发浏览器原生流式下载）
-  const handleDownload = useCallback(async (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
+  // 下载视频（使用和视频播放器相同的预览 URL，通过 <a download> 触发浏览器原生下载）
+  const handleDownload = useCallback((videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
     if (!videoInfo) return;
-    setError(null);
-    const cacheKey = (videoInfo as VideoInfo & { _cacheKey?: string })._cacheKey;
-
-    try {
-      // 先用 authFetch 验证认证状态（轻量级检查）
-      const checkResp = await authFetch('/api/video/parse');
-      if (checkResp.status === 401) {
-        setError('请先登录后再下载');
-        return;
-      }
-
-      // 认证通过，构造带 token 的下载 URL，用 <a download> 触发浏览器原生流式下载
-      const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
-      let proxyUrl = `/api/video/download?mode=download&type=${type}`;
-      if (cacheKey) {
-        proxyUrl += `&cacheKey=${encodeURIComponent(cacheKey)}`;
-      }
-      if (videoUrl) {
-        proxyUrl += `&url=${encodeURIComponent(videoUrl)}`;
-      }
-      proxyUrl += `&title=${encodeURIComponent(title)}`;
-      if (token) {
-        proxyUrl += `&token=${encodeURIComponent(token)}`;
-      }
-
-      const link = document.createElement('a');
-      link.href = proxyUrl;
-      link.download = `${title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_')}${type === 'audio' ? '.mp3' : '.mp4'}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch {
-      setError('下载失败，请稍后重试');
-    }
-  }, [videoInfo]);
+    // 使用预览 URL（和视频播放器 src 一致，已验证可访问），加 download 属性触发下载
+    const downloadUrl = getProxyUrl('preview');
+    if (!downloadUrl) return;
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = `${title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, '_')}${type === 'audio' ? '.mp3' : '.mp4'}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, [videoInfo, getProxyUrl]);
 
   // 从历史记录加载
   const loadFromHistory = useCallback((item: HistoryItem) => {
