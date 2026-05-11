@@ -66,48 +66,54 @@ async function extractJimengVideoFromPage(
     try {
       const page = await browser.newPage();
 
-      // 拦截 CDN 视频请求
-      const videoRequests: { url: string; isWatermark: boolean }[] = [];
+      // 先注册 CDN 拦截，再导航（避免漏掉早期请求）
+      const cdnRequests: { url: string; isWatermark: boolean }[] = [];
       page.on('request', (req) => {
         const url = req.url();
         // 匹配即梦 CDN 视频 URL
         if (
-          (url.includes('.mp4') || url.includes('vlabvod') || url.includes('jimeng.com/video/')) &&
-          (url.includes('jimeng') || url.includes('jianying') || url.includes('vlabvod'))
+          (url.includes('.mp4') || url.includes('vlabvod')) &&
+          (url.includes('jimeng') || url.includes('jianying'))
         ) {
           const isWatermark = url.includes('display_watermark_ending');
-          videoRequests.push({ url, isWatermark });
+          cdnRequests.push({ url, isWatermark });
         }
       });
 
       await page.goto(pageUrl, {
-        waitUntil: 'networkidle',
-        timeout: 20000,
+        waitUntil: 'domcontentloaded',
+        timeout: 15000,
       });
 
-      // 等待视频加载
-      await page.waitForTimeout(3000);
+      // 等待视频播放器初始化（SPA 需要时间渲染）
+      await page.waitForTimeout(5000);
 
-      // 优先选无水印视频
-      const noWatermark = videoRequests.find((r) => !r.isWatermark);
-      const watermark = videoRequests.find((r) => r.isWatermark);
+      // 方法1：直接从 <video> 元素的 src 属性获取（最可靠）
+      const videoResult = await page.evaluate(() => {
+        const video = document.querySelector('video');
+        if (video && video.src && video.readyState >= 2) {
+          return { src: video.src, title: document.title };
+        }
+        return null;
+      });
+
+      if (videoResult?.src) {
+        // 去掉水印参数 &lr=display_watermark_ending
+        const cleanUrl = videoResult.src
+          .replace(/&lr=display_watermark_ending&?/, '&')
+          .replace(/&lr=display_watermark_ending$/, '');
+        return { videoUrl: cleanUrl, title: videoResult.title };
+      }
+
+      // 方法2：检查 CDN 请求记录
+      const noWatermark = cdnRequests.find((r) => !r.isWatermark);
+      const watermark = cdnRequests.find((r) => r.isWatermark);
       const bestUrl = noWatermark?.url || watermark?.url;
 
       if (bestUrl) {
-        // 去掉水印参数得到无水印版本
         const cleanUrl = bestUrl
           .replace(/&lr=display_watermark_ending&?/, '&')
           .replace(/&lr=display_watermark_ending$/, '');
-        return { videoUrl: cleanUrl };
-      }
-
-      // 如果没有拦截到 CDN 请求，尝试从页面 HTML 中提取
-      const pageContent = await page.content();
-      const videoMatch = pageContent.match(
-        /(https:\/\/[a-z0-9.-]+\.jimeng\.com\/[^"'\s]+\.mp4[^"'\s]*)/
-      );
-      if (videoMatch) {
-        const cleanUrl = videoMatch[1].replace(/&lr=display_watermark_ending&?/, '&');
         return { videoUrl: cleanUrl };
       }
 
