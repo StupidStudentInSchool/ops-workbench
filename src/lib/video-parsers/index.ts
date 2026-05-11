@@ -461,15 +461,17 @@ const jimengParser: PlatformParser = {
   ],
   parse: async (url: string, options?: ParseOptions): Promise<ParseResult> => {
     const rawCookie = options?.jimengCookie?.trim();
-    const videoId = extractJimengId(url);
-    if (!videoId) throw new Error('无法从链接中提取即梦视频ID');
 
     let resolvedUrl = url;
-    // 短链接需要重定向
+    // 短链接需要先重定向，获取真实页面 URL
     if (url.includes('/s/')) {
       const redirected = await followRedirect(url);
       if (redirected) resolvedUrl = redirected;
     }
+
+    // 在重定向后的 URL 中提取视频 ID
+    const videoId = extractJimengId(resolvedUrl);
+    if (!videoId) throw new Error('无法从链接中提取即梦视频ID');
 
     // 从重定向后的 URL 中提取 act_key（用于 API 调用）
     const actKeyMatch = resolvedUrl.match(/act_key=([^&\s]+)/);
