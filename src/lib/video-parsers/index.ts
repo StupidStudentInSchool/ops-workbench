@@ -61,23 +61,66 @@ async function followRedirect(url: string, headers?: Record<string, string>): Pr
 async function extractJimengVideoFromPage(
   pageUrl: string
 ): Promise<{ videoUrl: string; coverUrl: string; title?: string } | null> {
-  console.log('[Jimeng] Starting extraction for:', pageUrl);
-  const { chromium } = await import('playwright');
+  // === Method 1: Direct API call (fastest, ~600ms) ===
+  // Call landing_page API to get video_url and cover_url
+  const videoId = pageUrl.match(/id=(\d+)/)?.[1] || pageUrl.match(/\/s\/([^/\?]+)/)?.[1];
+  if (!videoId) return null;
 
+  try {
+    const { execSync } = require('child_process');
+    const apiBody = JSON.stringify({
+      query_params: {
+        id: videoId,
+        itemType: '210',
+        scene: 'cast_template_draft',
+      },
+      item_id: videoId,
+    });
+
+    // Try landing_page API first (works without auth for public videos)
+    let apiResponse = null;
+    try {
+      const apiCmd = 'curl -s -X POST ' +
+        '-H "Content-Type: application/json" ' +
+        '-H "Accept: application/json, text/plain, */*" ' +
+        '-H "Referer: ' + pageUrl.replace(/"/g, '\\"') + '" ' +
+        '-H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36" ' +
+        '-H "appid: 581595" ' +
+        '"https://jimeng.jianying.com/luckycat/cn/jianying/campaign/v1/dreamina/share/landing_page?uid=0&aid=581595&app_name=dreamina&duanwai_huiliu_page=1" ' +
+        '-d \'' + apiBody.replace(/'/g, "\\'") + '\'';
+
+      const apiOut = execSync(apiCmd, { timeout: 10000, encoding: 'utf8' });
+      const apiData = JSON.parse(apiOut);
+      if (apiData?.err_no === 0 && apiData?.data?.page_info?.creation?.metadata) {
+        const meta = apiData.data.page_info.creation.metadata;
+        apiResponse = {
+          videoUrl: meta.video_url || null,
+          coverUrl: meta.cover_url || '',
+          title: apiData.data.page_info.creation.metadata.video_id || '',
+        };
+      }
+    } catch {
+      // API call failed, fall through to Playwright
+    }
+
+    if (apiResponse?.videoUrl) {
+      return apiResponse;
+    }
+  } catch {
+    // fallback to playwright
+  }
+
+  // === Method 2: Playwright fallback (slower but more reliable) ===
+  const { chromium } = await import('playwright');
   let browser = null;
   try {
     browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     const page = await browser.newPage();
 
     await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: 30000 });
-    console.log('[Jimeng] Page loaded, URL:', page.url());
-
-    // Wait for video element to appear (may take a few seconds)
     try {
       await page.waitForSelector('video', { timeout: 12000 });
-      console.log('[Jimeng] Video element appeared');
     } catch {
-      console.log('[Jimeng] Video element timeout, waiting extra 3s...');
       await page.waitForTimeout(3000);
     }
 
@@ -93,14 +136,12 @@ async function extractJimengVideoFromPage(
     });
 
     const title = await page.title();
-    console.log('[Jimeng] Video info obtained:', !!videoInfo, 'title:', title);
 
     if (!videoInfo || !videoInfo.src) {
       await browser.close();
       return null;
     }
 
-    // Get cover from og:image meta tag
     let coverUrl = '';
     try {
       const page2 = await browser.newPage();
@@ -109,9 +150,7 @@ async function extractJimengVideoFromPage(
         return document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
       });
       await page2.close();
-    } catch {
-      // ignore cover errors
-    }
+    } catch {}
 
     await browser.close();
     return {
@@ -513,18 +552,19 @@ const jimengParser: PlatformParser = {
     const bx = Math.floor(width * 0.70), bw = Math.floor(width * 0.30), bh = Math.floor(height * 0.18);
     const by = Math.floor(height * 0.82);
 
-    const blur = 'boxblur=8:3';
+    // Use split=4: [A]=original for overlay base, [B][C][D]=copies for blur
+    // Then chain: base[A] + blur[b1] -> [t1] + blur[b2] -> [t2] + blur[b3] -> [out]
     const ffmpegCmd = [
       'ffmpeg -y',
       '-i "' + downloadPath + '"',
-      '-lavfi "[0:v]split=3[a][b][c];' +
-      '[a]crop=' + lw + ':' + lh + ':' + lx + ':0,' + blur + '[al];' +
-      '[b]crop=' + rw + ':' + rh + ':' + rx + ':0,' + blur + '[ar];' +
-      '[c]crop=' + bw + ':' + bh + ':' + bx + ':' + by + ',' + blur + '[ab];' +
-      '[0:v][al]overlay=' + lx + ':0[o1];' +
-      '[o1][ar]overlay=' + rx + ':0[o2];' +
-      '[o2][ab]overlay=' + bx + ':' + by + '[out]"',
-      '-map "[out]" -c:v libx264 -preset ultrafast -crf 20 -c:a copy',
+      '-lavfi "[0:v]split=4[A][B][C][D];' +
+      '[B]crop=' + lw + ':' + lh + ':' + lx + ':0,boxblur=8:3[bl];' +
+      '[C]crop=' + rw + ':' + rh + ':' + rx + ':0,boxblur=8:3[br];' +
+      '[D]crop=' + bw + ':' + bh + ':' + bx + ':' + by + ',boxblur=8:3[bb];' +
+      '[A][bl]overlay=' + lx + ':0[t1];' +
+      '[t1][br]overlay=' + rx + ':0[t2];' +
+      '[t2][bb]overlay=' + bx + ':' + by + '[out]"',
+      '-map "[out]" -c:v libx264 -preset ultrafast -c:a copy',
       '"' + outputPath + '"'
     ].join(' ');
 
