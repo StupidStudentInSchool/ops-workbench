@@ -289,7 +289,7 @@ export default function VideoPage() {
               <DialogHeader>
                 <DialogTitle>即梦 Cookie 配置</DialogTitle>
                 <DialogDescription className="space-y-2 text-left">
-                  <p>即梦视频解析需要登录态的 Cookie 才能获取视频信息。请按以下步骤获取：</p>
+                  <div>即梦视频解析需要登录态的 Cookie 才能获取视频信息。请按以下步骤获取：</div>
                   <ol className="list-decimal list-inside space-y-1 text-sm">
                     <li>在电脑浏览器中打开 <code className="bg-muted px-1 rounded text-xs">jimeng.jianying.com</code> 并登录</li>
                     <li>按 <kbd className="bg-muted px-1.5 py-0.5 rounded text-xs">F12</kbd> 打开开发者工具</li>
