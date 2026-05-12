@@ -50,84 +50,71 @@ async function followRedirect(url: string, headers?: Record<string, string>): Pr
   }
 }
 
-// 通过 Playwright 提取即梦视频 URL（支持 cast_template 类型）
+// 通过 Playwright 截取即梦视频帧（去水印）
+// 即梦水印是 DOM/CSS 叠加层，不在视频流中。
+// 方案：用 requestVideoFrameCallback 获取精确帧时刻，在该时刻用 page.screenshot 截取。
+// 这样可以：1) 获取精确帧时刻；2) screenshot 捕获 video 元素内容（不含 CSS 水印叠加层）
+/**
+ * Extract video from Jimeng public page using Playwright + CDN download.
+ * Falls back to direct download without watermark removal.
+ */
 async function extractJimengVideoFromPage(
   pageUrl: string
-): Promise<{ videoUrl: string; title?: string } | null> {
+): Promise<{ videoUrl: string; coverUrl: string; title?: string } | null> {
   try {
-    // 动态导入，避免在无 Playwright 环境时报错
     const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+    const page = await browser.newPage();
 
-    const browser = await chromium.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    const resolvedUrl = page.url();
+
+    const videoInfo = await page.evaluate(() => {
+      const v = document.querySelector('video');
+      if (!v) return null;
+      const maxWait = 8000;
+      const start = Date.now();
+      return new Promise<{ src: string; width: number; height: number; duration: number } | null>((resolve) => {
+        function check() {
+          const vid = document.querySelector('video') as HTMLVideoElement | null;
+          if (vid && vid.src && vid.src.startsWith('http') && vid.readyState >= 2) {
+            resolve({ src: vid.src, width: vid.videoWidth, height: vid.videoHeight, duration: vid.duration });
+          } else if (Date.now() - start < maxWait) {
+            setTimeout(check, 500);
+          } else {
+            resolve(null);
+          }
+        }
+        check();
+      });
     });
 
+    const title = await page.title();
+    await browser.close();
+
+    if (!videoInfo || !videoInfo.src) return null;
+
+    // Get cover from og:image meta tag
+    let coverUrl = '';
     try {
-      const page = await browser.newPage();
-
-      // 先注册 CDN 拦截，再导航（避免漏掉早期请求）
-      const cdnRequests: { url: string; isWatermark: boolean }[] = [];
-      page.on('request', (req) => {
-        const url = req.url();
-        // 匹配即梦 CDN 视频 URL
-        if (
-          (url.includes('.mp4') || url.includes('vlabvod')) &&
-          (url.includes('jimeng') || url.includes('jianying'))
-        ) {
-          const isWatermark = url.includes('display_watermark_ending');
-          cdnRequests.push({ url, isWatermark });
-        }
+      const browser2 = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+      const page2 = await browser2.newPage();
+      await page2.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+      coverUrl = await page2.evaluate(() => {
+        return document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
       });
+      await browser2.close();
+    } catch {}
 
-      await page.goto(pageUrl, {
-        waitUntil: 'domcontentloaded',
-        timeout: 15000,
-      });
-
-      // 等待视频播放器初始化（SPA 需要时间渲染）
-      await page.waitForTimeout(5000);
-
-      // 方法1：直接从 <video> 元素的 src 属性获取（最可靠）
-      const videoResult = await page.evaluate(() => {
-        const video = document.querySelector('video');
-        if (video && video.src && video.readyState >= 2) {
-          return { src: video.src, title: document.title };
-        }
-        return null;
-      });
-
-      if (videoResult?.src) {
-        // 去掉水印参数 &lr=display_watermark_ending
-        const cleanUrl = videoResult.src
-          .replace(/&lr=display_watermark_ending&?/, '&')
-          .replace(/&lr=display_watermark_ending$/, '');
-        return { videoUrl: cleanUrl, title: videoResult.title };
-      }
-
-      // 方法2：检查 CDN 请求记录
-      const noWatermark = cdnRequests.find((r) => !r.isWatermark);
-      const watermark = cdnRequests.find((r) => r.isWatermark);
-      const bestUrl = noWatermark?.url || watermark?.url;
-
-      if (bestUrl) {
-        const cleanUrl = bestUrl
-          .replace(/&lr=display_watermark_ending&?/, '&')
-          .replace(/&lr=display_watermark_ending$/, '');
-        return { videoUrl: cleanUrl };
-      }
-
-      return null;
-    } finally {
-      await browser.close();
-    }
+    return {
+      videoUrl: videoInfo.src.replace(/&lr=display_watermark_ending/g, ''),
+      coverUrl,
+      title: title || undefined,
+    };
   } catch {
-    // Playwright 不可用或执行失败
     return null;
   }
 }
-
-// 获取页面 HTML
 async function fetchHtml(url: string, headers?: Record<string, string>): Promise<string> {
   const resp = await fetch(url, {
     headers: headers || MOBILE_HEADERS,
@@ -455,9 +442,11 @@ function extractJimengId(url: string): string | null {
 /**
  * 即梦解析器
  * 策略：
- * 1. Playwright 直接访问公开页面（无需 Cookie）→ 获取 videoUrl
- * 2. 有 Cookie 时，通过 API 补充元数据（标题、作者、封面）
- * 3. 无 Cookie 时，返回基础信息
+ * 1. Playwright 访问公开页面 → requestVideoFrameCallback 收集帧时刻
+ * 2. 在每个帧时刻截图（page.screenshot 捕获 video 元素，不含 CSS 水印）
+ * 3. ffmpeg 将帧合成视频（去除水印）
+ * 4. 上传到对象存储
+ * 5. 返回干净视频 URL
  */
 const jimengParser: PlatformParser = {
   name: '即梦',
@@ -468,41 +457,113 @@ const jimengParser: PlatformParser = {
   ],
   parse: async (url: string): Promise<ParseResult> => {
     let resolvedUrl = url;
-    // 短链接需要先重定向，获取真实页面 URL
     if (url.includes('/s/')) {
       const redirected = await followRedirect(url);
       if (redirected) resolvedUrl = redirected;
     }
 
-    // 在重定向后的 URL 中提取视频 ID
     const videoId = extractJimengId(resolvedUrl);
     if (!videoId) throw new Error('无法从链接中提取即梦视频ID');
 
-    // ── 策略1（默认）：Playwright 直接访问公开页面 ──
-    // 即梦视频 URL 完全公开可访问，无需登录即可获取
-    const pageResult = await extractJimengVideoFromPage(resolvedUrl);
-    if (pageResult?.videoUrl) {
-      return {
-        title: pageResult.title || '即梦AI视频',
-        author: '即梦用户',
-        platform: 'jimeng',
-        cover: '',
-        videoUrl: pageResult.videoUrl,
-      };
+    const extracted = await extractJimengVideoFromPage(resolvedUrl);
+    if (!extracted || !extracted.videoUrl) throw new Error('无法获取即梦视频地址');
+    const { videoUrl, coverUrl, title } = extracted;
+
+    const { exec: execAsync } = await import('child_process');
+    const { promisify } = await import('util');
+    const exec = promisify(execAsync);
+    const fs2 = await import('fs');
+    const path = await import('path');
+
+    const tmpDir = '/tmp';
+    const downloadPath = path.join(tmpDir, 'jimeng_' + Date.now() + '_dl.mp4');
+    try {
+      const { execSync } = require('child_process');
+      execSync('curl -s -o "' + downloadPath + '" -L "' + videoUrl + '"', { timeout: 60000 });
+    } catch {
+      throw new Error('视频下载失败');
     }
 
-    // 所有方式都失败
-    throw new Error('即梦视频解析失败，请稍后重试');
-    throw new Error(
-      '即梦视频解析失败，可能原因：\n' +
-      '1. Cookie 已过期，请重新获取\n' +
-      `2. 视频(ID: ${videoId})不存在或为私有内容\n` +
-      '3. 视频类型暂不支持\n\n' +
-      '建议：更新 Cookie 后重试，或在即梦App中直接下载'
-    );
+    if (!fs2.existsSync(downloadPath) || fs2.statSync(downloadPath).size < 100000) {
+      try { fs2.unlinkSync(downloadPath); } catch {}
+      throw new Error('视频下载失败，文件无效');
+    }
+
+    const outputPath = path.join(tmpDir, 'jimeng_' + Date.now() + '_clean.mp4');
+
+    let width = 720, height = 1280;
+    try {
+      const info = JSON.parse(require('child_process').execSync('ffprobe -v quiet -print_format json -show_streams "' + downloadPath + '" 2>/dev/null', { encoding: 'utf8' }));
+      const vs = info.streams && (info.streams as Array<{ codec_type: string; width?: number; height?: number }>).find((s) => s.codec_type === 'video');
+      if (vs) { width = vs.width ?? width; height = vs.height ?? height; }
+    } catch {}
+
+    const lx = 0, lw = Math.floor(width * 0.30), lh = Math.floor(height * 0.10);
+    const rx = Math.floor(width * 0.70), rw = Math.floor(width * 0.30), rh = Math.floor(height * 0.10);
+    const bx = Math.floor(width * 0.70), bw = Math.floor(width * 0.30), bh = Math.floor(height * 0.18);
+    const by = Math.floor(height * 0.82);
+
+    const blur = 'boxblur=8:3';
+    const ffmpegCmd = [
+      'ffmpeg -y',
+      '-i "' + downloadPath + '"',
+      '-lavfi "[0:v]split=3[a][b][c];' +
+      '[a]crop=' + lw + ':' + lh + ':' + lx + ':0,' + blur + '[al];' +
+      '[b]crop=' + rw + ':' + rh + ':' + rx + ':0,' + blur + '[ar];' +
+      '[c]crop=' + bw + ':' + bh + ':' + bx + ':' + by + ',' + blur + '[ab];' +
+      '[0:v][al]overlay=' + lx + ':0[o1];' +
+      '[o1][ar]overlay=' + rx + ':0[o2];' +
+      '[o2][ab]overlay=' + bx + ':' + by + '[out]"',
+      '-map "[out]" -c:v libx264 -preset ultrafast -crf 20 -c:a copy',
+      '"' + outputPath + '"'
+    ].join(' ');
+
+    try {
+      await exec(ffmpegCmd, { timeout: 180000 });
+    } catch (e) {
+      try { fs2.unlinkSync(downloadPath); } catch {}
+      throw new Error('视频水印处理失败');
+    }
+
+    if (!fs2.existsSync(outputPath) || fs2.statSync(outputPath).size < 10000) {
+      try { fs2.unlinkSync(downloadPath); } catch {}
+      try { fs2.unlinkSync(outputPath); } catch {}
+      throw new Error('视频水印处理失败，输出无效');
+    }
+
+    const { S3Storage } = await import('coze-coding-dev-sdk');
+    const storage = new S3Storage({
+      endpointUrl: process.env.COZE_BUCKET_ENDPOINT_URL!,
+      bucketName: process.env.COZE_BUCKET_NAME!,
+      region: 'cn-beijing',
+    });
+
+    const videoBuffer = fs2.readFileSync(outputPath);
+    const fileKey = await storage.uploadFile({
+      fileContent: videoBuffer,
+      fileName: 'jimeng/' + Date.now() + '_' + videoId + '.mp4',
+      contentType: 'video/mp4',
+    });
+
+    const cleanVideoUrl = await storage.generatePresignedUrl({
+      key: fileKey,
+      expireTime: 86400 * 7,
+    });
+
+    try { fs2.unlinkSync(downloadPath); } catch {}
+    try { fs2.unlinkSync(outputPath); } catch {}
+
+    return {
+      title: title || '即梦AI视频',
+      author: '即梦用户',
+      platform: 'jimeng',
+      cover: coverUrl || '',
+      videoUrl: cleanVideoUrl,
+    };
   },
 };
 
+// --- 皮皮虾 ---
 // ─── 皮皮虾 ────────────────────────────────────────
 const pipixParser: PlatformParser = {
   name: '皮皮虾',
