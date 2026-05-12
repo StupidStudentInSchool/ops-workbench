@@ -51,23 +51,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: '未在输入中找到有效的视频链接，请确认分享内容中包含链接' }, { status: 400 });
     }
 
-    // 如果是即梦平台，尝试读取用户的 Cookie 配置
-    let jimengCookie: string | undefined;
-    const parser = identifyPlatform(extractedUrl);
-    if (parser?.key === 'jimeng') {
-      try {
-        const { data: config } = await getSupabaseClient()
-          .from('jimeng_config')
-          .select('session_id')
-          .eq('user_id', auth.userId)
-          .single();
-        jimengCookie = config?.session_id || undefined;
-      } catch {
-        // 读取配置失败，不阻塞解析
-      }
-    }
-
-    const result = await parseVideoUrl(extractedUrl, { jimengCookie });
+    const result = await parseVideoUrl(extractedUrl, {});
 
     // 保存解析记录到数据库
     let recordId = '';

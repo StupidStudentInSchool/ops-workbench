@@ -19,7 +19,7 @@ export interface PlatformParser {
 
 // 解析选项（可选参数）
 export interface ParseOptions {
-  jimengCookie?: string; // 即梦完整 Cookie 字符串
+  // 可扩展选项
 }
 
 // 通用请求头 - 模拟移动端浏览器
@@ -453,101 +453,6 @@ function extractJimengId(url: string): string | null {
 }
 
 /**
- * 通过 Cookie 获取即梦视频元数据（标题、作者、封面）
- * 需配合 Playwright 获取的视频 URL 使用
- */
-async function fetchJimengMetadata(
-  videoId: string,
-  cookieHeader: string
-): Promise<{ title: string; author: string; platform: string; cover: string; videoUrl: string } | null> {
-  // Step 1: mget_item_info
-  try {
-    const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/mget_item_info', {
-      method: 'POST',
-      headers: {
-        ...DESKTOP_HEADERS,
-        'Content-Type': 'application/json',
-        'Referer': 'https://jimeng.jianying.com/',
-        'Cookie': cookieHeader,
-      },
-      body: JSON.stringify({
-        item_id_list: [videoId],
-        image_info: true,
-        pack_item_opt: true,
-      }),
-    });
-    const apiData = await apiResp.json();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const items = (apiData?.data?.item_list || apiData?.data?.dto_list || apiData?.data?.list) as any[] | undefined;
-    if (items && items.length > 0) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const item = items[0] as any;
-      const metadata = item.metadata || item;
-      const videoUrl = metadata?.download_info?.origin_ending_url
-        || metadata?.download_info?.watermark_ending_url
-        || metadata?.video_url
-        || metadata?.origin_video_url
-        || item.video_url
-        || '';
-      if (videoUrl) {
-        return {
-          title: metadata.title || item.title || metadata.desc || item.desc || '即梦AI视频',
-          author: metadata.author?.nickname || item.author?.nickname || '即梦用户',
-          platform: 'jimeng',
-          cover: metadata.cover_url || item.cover_url || metadata.poster_url || '',
-          videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
-        };
-      }
-    }
-  } catch {
-    // 继续下一步
-  }
-
-  // Step 2: get_item_info
-  try {
-    const apiResp = await fetch('https://jimeng.jianying.com/mweb/v1/get_item_info', {
-      method: 'POST',
-      headers: {
-        ...DESKTOP_HEADERS,
-        'Content-Type': 'application/json',
-        'Referer': 'https://jimeng.jianying.com/',
-        'Cookie': cookieHeader,
-      },
-      body: JSON.stringify({
-        published_item_id: videoId,
-        image_info: true,
-        pack_item_opt: true,
-        item_not_find_detail: true,
-      }),
-    });
-    const apiData = await apiResp.json();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = apiData?.data as any;
-    if (data) {
-      const metadata = data.metadata || data;
-      const videoUrl = metadata?.download_info?.origin_ending_url
-        || metadata?.download_info?.watermark_ending_url
-        || metadata?.video_url
-        || data.video_url
-        || '';
-      if (videoUrl) {
-        return {
-          title: metadata.title || data.title || metadata.desc || '即梦AI视频',
-          author: metadata.author?.nickname || data.author?.nickname || '即梦用户',
-          platform: 'jimeng',
-          cover: metadata.cover_url || data.cover_url || '',
-          videoUrl: videoUrl.replace('playwm', 'play').replace(/&.*watermark.*/i, ''),
-        };
-      }
-    }
-  } catch {
-    // API 失败
-  }
-
-  return null;
-}
-
-/**
  * 即梦解析器
  * 策略：
  * 1. Playwright 直接访问公开页面（无需 Cookie）→ 获取 videoUrl
@@ -561,9 +466,7 @@ const jimengParser: PlatformParser = {
     /jimeng\.jianying\.com/i,
     /jimeng\.com/i,
   ],
-  parse: async (url: string, options?: ParseOptions): Promise<ParseResult> => {
-    const rawCookie = options?.jimengCookie?.trim();
-
+  parse: async (url: string): Promise<ParseResult> => {
     let resolvedUrl = url;
     // 短链接需要先重定向，获取真实页面 URL
     if (url.includes('/s/')) {
@@ -575,31 +478,10 @@ const jimengParser: PlatformParser = {
     const videoId = extractJimengId(resolvedUrl);
     if (!videoId) throw new Error('无法从链接中提取即梦视频ID');
 
-    // 智能构建 Cookie header
-    let cookieHeader = '';
-    if (rawCookie) {
-      if (rawCookie.includes('=')) {
-        cookieHeader = rawCookie;
-      } else {
-        cookieHeader = `sessionid=${rawCookie}; sessionid_ss=${rawCookie}; sid_tt=${rawCookie}`;
-      }
-    }
-
-    // ── 策略1（默认，无需 Cookie）：Playwright 直接访问公开页面 ──
+    // ── 策略1（默认）：Playwright 直接访问公开页面 ──
     // 即梦视频 URL 完全公开可访问，无需登录即可获取
     const pageResult = await extractJimengVideoFromPage(resolvedUrl);
     if (pageResult?.videoUrl) {
-      // 有 Cookie 时，尝试通过 API 补充元数据（标题、作者、封面）
-      if (cookieHeader) {
-        const metadataResult = await fetchJimengMetadata(videoId, cookieHeader);
-        if (metadataResult) {
-          return {
-            ...metadataResult,
-            videoUrl: pageResult.videoUrl,
-          };
-        }
-      }
-      // 无 Cookie 或 API 补充失败，返回基础信息
       return {
         title: pageResult.title || '即梦AI视频',
         author: '即梦用户',
@@ -609,23 +491,8 @@ const jimengParser: PlatformParser = {
       };
     }
 
-    // ── 策略2（有 Cookie 时）：API 方案 ──
-    if (cookieHeader) {
-      const apiResult = await fetchJimengMetadata(videoId, cookieHeader);
-      if (apiResult) return apiResult;
-    }
-
     // 所有方式都失败
-    if (!rawCookie) {
-      throw new Error(
-        '即梦视频解析失败，请稍后重试\n\n' +
-        '如持续失败，可配置 Cookie 提升解析成功率：\n' +
-        '1. 在浏览器中登录即梦AI (jimeng.jianying.com)\n' +
-        '2. 按 F12 → 网络(Network)标签 → 刷新页面\n' +
-        '3. 点击任意请求，复制请求头中的 Cookie 值\n' +
-        '4. 粘贴到"即梦设置"中'
-      );
-    }
+    throw new Error('即梦视频解析失败，请稍后重试');
     throw new Error(
       '即梦视频解析失败，可能原因：\n' +
       '1. Cookie 已过期，请重新获取\n' +
