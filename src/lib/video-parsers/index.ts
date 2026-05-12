@@ -61,57 +61,67 @@ async function followRedirect(url: string, headers?: Record<string, string>): Pr
 async function extractJimengVideoFromPage(
   pageUrl: string
 ): Promise<{ videoUrl: string; coverUrl: string; title?: string } | null> {
+  console.log('[Jimeng] Starting extraction for:', pageUrl);
+  const { chromium } = await import('playwright');
+
+  let browser = null;
   try {
-    const { chromium } = await import('playwright');
-    const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     const page = await browser.newPage();
 
-    await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
-    const resolvedUrl = page.url();
+    await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: 30000 });
+    console.log('[Jimeng] Page loaded, URL:', page.url());
+
+    // Wait for video element to appear (may take a few seconds)
+    try {
+      await page.waitForSelector('video', { timeout: 12000 });
+      console.log('[Jimeng] Video element appeared');
+    } catch {
+      console.log('[Jimeng] Video element timeout, waiting extra 3s...');
+      await page.waitForTimeout(3000);
+    }
 
     const videoInfo = await page.evaluate(() => {
-      const v = document.querySelector('video');
-      if (!v) return null;
-      const maxWait = 8000;
-      const start = Date.now();
-      return new Promise<{ src: string; width: number; height: number; duration: number } | null>((resolve) => {
-        function check() {
-          const vid = document.querySelector('video') as HTMLVideoElement | null;
-          if (vid && vid.src && vid.src.startsWith('http') && vid.readyState >= 2) {
-            resolve({ src: vid.src, width: vid.videoWidth, height: vid.videoHeight, duration: vid.duration });
-          } else if (Date.now() - start < maxWait) {
-            setTimeout(check, 500);
-          } else {
-            resolve(null);
-          }
-        }
-        check();
-      });
+      const vid = document.querySelector('video') as HTMLVideoElement | null;
+      if (!vid || !vid.src || !vid.src.startsWith('http') || vid.readyState < 2) return null;
+      return {
+        src: vid.src,
+        width: vid.videoWidth,
+        height: vid.videoHeight,
+        duration: vid.duration,
+      };
     });
 
     const title = await page.title();
-    await browser.close();
+    console.log('[Jimeng] Video info obtained:', !!videoInfo, 'title:', title);
 
-    if (!videoInfo || !videoInfo.src) return null;
+    if (!videoInfo || !videoInfo.src) {
+      await browser.close();
+      return null;
+    }
 
     // Get cover from og:image meta tag
     let coverUrl = '';
     try {
-      const browser2 = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-      const page2 = await browser2.newPage();
+      const page2 = await browser.newPage();
       await page2.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
       coverUrl = await page2.evaluate(() => {
         return document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
       });
-      await browser2.close();
-    } catch {}
+      await page2.close();
+    } catch {
+      // ignore cover errors
+    }
 
+    await browser.close();
     return {
       videoUrl: videoInfo.src.replace(/&lr=display_watermark_ending/g, ''),
       coverUrl,
       title: title || undefined,
     };
-  } catch {
+  } catch (e: unknown) {
+    console.error('[Jimeng] Error:', e instanceof Error ? e.message : String(e));
+    try { if (browser) await browser.close(); } catch {}
     return null;
   }
 }
