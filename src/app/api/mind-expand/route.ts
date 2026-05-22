@@ -25,11 +25,15 @@ export async function POST(request: NextRequest) {
 1. 关键词要多样化，涵盖不同维度（相关概念、应用场景、技术领域、延伸思考等）
 2. 每个关键词用换行分隔
 3. 只输出关键词，不要编号、不要解释、不要其他内容
-4. 关键词要简洁有力，一般是 2-8 个字`;
+4. 关键词要简洁有力，一般是 2-8 个字
+5. **重要**：确保每个关键词有明显的语义差异，不要输出意思相近或同义的词
+   - 错误示例：兼职创收、兼职增收、兼职赚钱（意思太相似）
+   - 正确示例：兼职创收、技能变现、副业规划、自由职业（各有不同侧重点）
+6. 如果某个词与已生成的词含义相近，请替换成不同维度的词`;
 
     const messages = [
       { role: 'system' as const, content: systemPrompt },
-      { role: 'user' as const, content: `请根据「${keyword}」发散出 ${count} 个相关关键词` },
+      { role: 'user' as const, content: `请根据「${keyword}」发散出 ${count} 个语义有明显差异的关键词` },
     ];
 
     const stream = client.stream(messages, {
