@@ -65,6 +65,14 @@ const builtInTools: Tool[] = [
     url: '/video',
     description: '解析下载无水印视频',
   },
+  {
+    id: -7,
+    name: '思维发散',
+    name_en: 'Mind Expand',
+    icon: '🧠',
+    url: '/mind-expand',
+    description: '关键词联想发散工具',
+  },
 ];
 
 // 工具卡片尺寸（固定）
