@@ -14,6 +14,7 @@ import {
   History,
   Loader2,
   Lightbulb,
+  Plus,
 } from 'lucide-react';
 
 interface MindNode {
@@ -40,7 +41,6 @@ export default function MindExpandPage() {
   const [nodes, setNodes] = useState<Map<string, MindNode>>(new Map());
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [showHistory, setShowHistory] = useState(false);
-  const [isExpanding, setIsExpanding] = useState<string | null>(null);
 
   // 生成唯一 ID
   const generateId = () => `node_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -77,7 +77,7 @@ export default function MindExpandPage() {
 
           for (const line of lines) {
             const data = line.replace('data:', '').trim();
-            if (data) {
+            if (data && data !== '[DONE]') {
               try {
                 const parsed = JSON.parse(data);
                 if (parsed.keyword) {
@@ -97,19 +97,26 @@ export default function MindExpandPage() {
           parentNode.isLoading = false;
           parentNode.isExpanded = true;
 
-          // 添加子节点
+          // 获取已存在的子节点关键词，避免重复
+          const existingKeywords = new Set(
+            parentNode.children.map((childId) => newNodes.get(childId)?.keyword).filter(Boolean)
+          );
+
+          // 添加新的子节点（过滤重复）
           keywords.forEach((kw) => {
-            const childId = generateId();
-            newNodes.set(childId, {
-              id: childId,
-              keyword: kw,
-              level: parentNode.level + 1,
-              parentId: nodeId,
-              children: [],
-              isExpanded: false,
-              isLoading: false,
-            });
-            parentNode.children.push(childId);
+            if (!existingKeywords.has(kw)) {
+              const childId = generateId();
+              newNodes.set(childId, {
+                id: childId,
+                keyword: kw,
+                level: parentNode.level + 1,
+                parentId: nodeId,
+                children: [],
+                isExpanded: false,
+                isLoading: false,
+              });
+              parentNode.children.push(childId);
+            }
           });
         }
         return newNodes;
@@ -143,15 +150,14 @@ export default function MindExpandPage() {
     };
 
     setNodes(new Map([[rootId, rootNode]]));
-    setIsExpanding(rootId);
     expandKeyword(rootKeyword.trim(), rootId);
   }, [rootKeyword, expandKeyword]);
 
   // 继续发散某个节点
-  const handleNodeClick = useCallback(
+  const handleNodeExpand = useCallback(
     (nodeId: string) => {
       const node = nodes.get(nodeId);
-      if (node && !node.isExpanded && !node.isLoading) {
+      if (node && !node.isLoading) {
         expandKeyword(node.keyword, nodeId);
       }
     },
@@ -205,34 +211,45 @@ export default function MindExpandPage() {
       <div className="space-y-2">
         {filteredNodes.map((node) => (
           <div key={node.id} className="space-y-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* 关键词标签 */}
               <Badge
-                variant={node.isExpanded ? 'default' : 'secondary'}
-                className={`cursor-pointer transition-all hover:scale-105 ${
-                  node.level === 0
-                    ? 'text-base px-4 py-1'
-                    : node.isLoading
-                      ? 'animate-pulse'
-                      : ''
+                variant="outline"
+                className={`cursor-pointer transition-all hover:border-primary ${
+                  node.level === 0 ? 'text-base px-4 py-1.5 font-semibold' : ''
                 }`}
-                onClick={() => handleNodeClick(node.id)}
               >
-                {node.isLoading ? (
-                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                ) : node.isExpanded ? (
-                  <ChevronRight className="mr-1 h-3 w-3 rotate-90" />
-                ) : (
-                  <Sparkles className="mr-1 h-3 w-3" />
-                )}
                 {node.keyword}
               </Badge>
+
+              {/* 发散按钮 */}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => handleNodeExpand(node.id)}
+                disabled={node.isLoading}
+              >
+                {node.isLoading ? (
+                  <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                ) : node.isExpanded ? (
+                  <Plus className="h-3 w-3 mr-1" />
+                ) : (
+                  <Sparkles className="h-3 w-3 mr-1" />
+                )}
+                {node.isExpanded ? '继续发散' : '发散'}
+              </Button>
+
+              {/* 子节点数量 */}
               {node.children.length > 0 && (
                 <span className="text-xs text-muted-foreground">
                   ({node.children.length}个子节点)
                 </span>
               )}
             </div>
-            {node.isExpanded && node.children.length > 0 && (
+
+            {/* 子节点树 */}
+            {node.children.length > 0 && (
               <div className="ml-6 border-l-2 border-border pl-4">
                 {renderNodes(level + 1, [node.id])}
               </div>
@@ -358,8 +375,9 @@ export default function MindExpandPage() {
               <ul className="mx-auto max-w-md space-y-2 text-left text-sm">
                 <li>1. 在上方输入框中输入一个起点关键词</li>
                 <li>2. 点击「开始发散」生成第一层关键词</li>
-                <li>3. 点击任意关键词继续深入发散</li>
-                <li>4. 随时导出所有关键词或查看历史记录</li>
+                <li>3. 点击任意关键词旁的「发散」按钮继续深入</li>
+                <li>4. 已发散的关键词可以点击「继续发散」追加更多</li>
+                <li>5. 随时导出所有关键词或查看历史记录</li>
               </ul>
             </div>
           </CardContent>
