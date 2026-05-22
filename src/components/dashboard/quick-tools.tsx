@@ -73,6 +73,14 @@ const builtInTools: Tool[] = [
     url: '/mind-expand',
     description: '关键词联想发散工具',
   },
+  {
+    id: -8,
+    name: '房产投资评估',
+    name_en: 'Property Investment',
+    icon: '🏠',
+    url: '/property-investment',
+    description: '房产投资收益计算器',
+  },
 ];
 
 // 工具卡片尺寸（固定）
