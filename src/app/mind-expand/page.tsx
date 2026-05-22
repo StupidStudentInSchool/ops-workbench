@@ -279,35 +279,107 @@ export default function MindExpandPage() {
     );
   };
 
-  // 思维导图视图渲染
+  // 思维导图视图渲染 - 带 SVG 连线
   const renderMindMapView = () => {
     const rootNode = Array.from(nodes.values()).find((n) => n.level === 0);
     if (!rootNode) return null;
 
-    const renderNode = (nodeId: string, angle: number, radius: number, index: number, total: number) => {
-      const node = nodes.get(nodeId);
-      if (!node) return null;
+    // 存储所有节点位置用于画线
+    const nodePositions: Map<string, { x: number; y: number }> = new Map();
 
-      // 计算位置（放射状布局）
+    // 计算节点位置
+    const calculatePositions = (
+      nodeId: string,
+      centerX: number,
+      centerY: number,
+      startAngle: number,
+      radius: number,
+      index: number,
+      total: number
+    ) => {
+      const node = nodes.get(nodeId);
+      if (!node) return;
+
       const angleOffset = (2 * Math.PI) / total;
-      const currentAngle = angle + angleOffset * index - Math.PI / 2;
-      const x = 50 + radius * Math.cos(currentAngle);
-      const y = 50 + radius * Math.sin(currentAngle);
+      const currentAngle = startAngle + angleOffset * index - Math.PI / 2;
+      const x = centerX + radius * Math.cos(currentAngle);
+      const y = centerY + radius * Math.sin(currentAngle);
+
+      nodePositions.set(nodeId, { x, y });
+
+      // 递归计算子节点位置
+      if (node.children.length > 0) {
+        node.children.forEach((childId, i) => {
+          calculatePositions(childId, x, y, currentAngle - Math.PI / 4, radius * 0.5, i, node.children.length);
+        });
+      }
+    };
+
+    // 从中心开始计算
+    const centerPos = { x: 50, y: 50 };
+    nodePositions.set(rootNode.id, centerPos);
+
+    rootNode.children.forEach((childId, i) => {
+      calculatePositions(childId, 50, 50, 0, 35, i, rootNode.children.length);
+    });
+
+    // 生成连线
+    const renderLines = (nodeId: string): JSX.Element[] => {
+      const node = nodes.get(nodeId);
+      if (!node || node.children.length === 0) return [];
+
+      const parentPos = nodePositions.get(nodeId);
+      if (!parentPos) return [];
+
+      const lines: JSX.Element[] = [];
+      node.children.forEach((childId) => {
+        const childPos = nodePositions.get(childId);
+        if (childPos) {
+          lines.push(
+            <line
+              key={`line-${nodeId}-${childId}`}
+              x1={`${parentPos.x}%`}
+              y1={`${parentPos.y}%`}
+              x2={`${childPos.x}%`}
+              y2={`${childPos.y}%`}
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeOpacity="0.3"
+              className="text-primary"
+            />
+          );
+        }
+        lines.push(...renderLines(childId));
+      });
+      return lines;
+    };
+
+    // 渲染节点
+    const renderNode = (nodeId: string) => {
+      const node = nodes.get(nodeId);
+      const pos = nodePositions.get(nodeId);
+      if (!node || !pos) return null;
 
       return (
         <div
           key={node.id}
-          className="absolute transform -translate-x-1/2 -translate-y-1/2"
-          style={{ left: `${x}%`, top: `${y}%` }}
+          className="absolute transform -translate-x-1/2 -translate-y-1/2 z-10"
+          style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
         >
           <div className="flex flex-col items-center gap-1">
             <Badge
-              variant="outline"
-              className={`${levelColors[node.level % levelColors.length]} px-2 py-0.5 text-xs font-medium cursor-pointer hover:scale-110 transition-transform`}
+              variant={node.level === 0 ? 'default' : 'outline'}
+              className={`${
+                node.level === 0
+                  ? 'px-4 py-2 text-base font-bold bg-primary text-primary-foreground'
+                  : `${levelColors[node.level % levelColors.length]} px-2 py-0.5 text-xs font-medium`
+              } cursor-pointer hover:scale-110 transition-transform`}
               onClick={() => handleNodeExpand(node.id)}
             >
               {node.isLoading ? (
                 <Loader2 className="h-3 w-3 animate-spin mr-1" />
+              ) : node.level === 0 ? (
+                null
               ) : (
                 <Sparkles className="h-3 w-3 mr-1" />
               )}
@@ -320,32 +392,28 @@ export default function MindExpandPage() {
               </span>
             )}
           </div>
-          {/* 递归渲染子节点 */}
-          {node.children.length > 0 && (
-            <div className="absolute" style={{ left: 0, top: 0 }}>
-              {node.children.map((childId, i) =>
-                renderNode(childId, currentAngle, radius * 0.6, i, node.children.length)
-              )}
-            </div>
-          )}
         </div>
       );
     };
 
+    // 递归获取所有节点 ID
+    const getAllNodeIds = (nodeId: string): string[] => {
+      const node = nodes.get(nodeId);
+      if (!node) return [];
+      return [nodeId, ...node.children.flatMap(getAllNodeIds)];
+    };
+
+    const allNodeIds = getAllNodeIds(rootNode.id);
+
     return (
-      <div ref={canvasRef} className="relative w-full h-[500px] bg-muted/20 rounded-lg">
-        {/* 中心节点 */}
-        <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2">
-          <Badge
-            className="px-4 py-2 text-base font-bold bg-primary text-primary-foreground"
-          >
-            {rootNode.keyword}
-          </Badge>
-        </div>
-        {/* 第一层子节点 */}
-        {rootNode.children.map((childId, i) =>
-          renderNode(childId, 0, 30, i, rootNode.children.length)
-        )}
+      <div ref={canvasRef} className="relative w-full h-[500px] bg-muted/20 rounded-lg overflow-hidden">
+        {/* SVG 连线层 */}
+        <svg className="absolute inset-0 w-full h-full pointer-events-none">
+          {renderLines(rootNode.id)}
+        </svg>
+
+        {/* 节点层 */}
+        {allNodeIds.map((nodeId) => renderNode(nodeId))}
       </div>
     );
   };
@@ -372,9 +440,61 @@ export default function MindExpandPage() {
               <Lightbulb className="mr-2 h-4 w-4" />
               开始发散
             </Button>
+            {/* 历史记录入口 - 始终显示 */}
+            {history.length > 0 && (
+              <Button
+                variant="outline"
+                onClick={() => setShowHistory(!showHistory)}
+              >
+                <History className="mr-2 h-4 w-4" />
+                历史 ({history.length})
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
+
+      {/* 历史记录面板 */}
+      {showHistory && history.length > 0 && (
+        <Card className="mb-4 border-primary/50">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-medium flex items-center gap-2">
+                <History className="h-4 w-4" />
+                历史记录
+              </h3>
+              <Button variant="ghost" size="sm" onClick={() => setShowHistory(false)}>
+                收起
+              </Button>
+            </div>
+            <ScrollArea className="h-40">
+              <div className="space-y-2">
+                {history.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 p-3 hover:bg-muted transition-colors"
+                    onClick={() => {
+                      setNodes(new Map(item.nodes));
+                      setRootKeyword(item.rootKeyword);
+                      setShowHistory(false);
+                    }}
+                  >
+                    <div>
+                      <span className="font-medium">{item.rootKeyword}</span>
+                      <span className="ml-2 text-sm text-muted-foreground">
+                        {item.totalKeywords} 个关键词 · {item.maxLevel} 层
+                      </span>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {item.timestamp.toLocaleTimeString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          </CardContent>
+        </Card>
+      )}
 
       {/* 统计和操作栏 */}
       {nodes.size > 0 && (
@@ -416,53 +536,12 @@ export default function MindExpandPage() {
               <Copy className="mr-2 h-4 w-4" />
               导出
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowHistory(!showHistory)}
-            >
-              <History className="mr-2 h-4 w-4" />
-              历史
-            </Button>
             <Button variant="outline" size="sm" onClick={reset}>
               <RotateCcw className="mr-2 h-4 w-4" />
               重置
             </Button>
           </div>
         </div>
-      )}
-
-      {/* 历史记录 */}
-      {showHistory && history.length > 0 && (
-        <Card className="mb-4">
-          <CardContent className="p-4">
-            <ScrollArea className="h-32">
-              <div className="space-y-2">
-                {history.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 p-2 hover:bg-muted"
-                    onClick={() => {
-                      setNodes(new Map(item.nodes));
-                      setRootKeyword(item.rootKeyword);
-                      setShowHistory(false);
-                    }}
-                  >
-                    <div>
-                      <span className="font-medium">{item.rootKeyword}</span>
-                      <span className="ml-2 text-sm text-muted-foreground">
-                        {item.totalKeywords} 个关键词 · {item.maxLevel} 层
-                      </span>
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {item.timestamp.toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
-          </CardContent>
-        </Card>
       )}
 
       {/* 发散视图 */}
