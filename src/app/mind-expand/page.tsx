@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -8,13 +8,14 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Sparkles,
-  ChevronRight,
   RotateCcw,
   Copy,
   History,
   Loader2,
   Lightbulb,
   Plus,
+  GitBranch,
+  CircleDot,
 } from 'lucide-react';
 
 interface MindNode {
@@ -36,14 +37,32 @@ interface HistoryItem {
   nodes: Map<string, MindNode>;
 }
 
+type ViewMode = 'tree' | 'mindmap';
+
+// 层级颜色
+const levelColors = [
+  'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/30 dark:text-amber-200 dark:border-amber-700',
+  'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/30 dark:text-emerald-200 dark:border-emerald-700',
+  'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-900/30 dark:text-sky-200 dark:border-sky-700',
+  'bg-violet-100 text-violet-800 border-violet-300 dark:bg-violet-900/30 dark:text-violet-200 dark:border-violet-700',
+  'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-900/30 dark:text-rose-200 dark:border-rose-700',
+];
+
 export default function MindExpandPage() {
   const [rootKeyword, setRootKeyword] = useState('');
   const [nodes, setNodes] = useState<Map<string, MindNode>>(new Map());
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('tree');
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   // 生成唯一 ID
   const generateId = () => `node_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+  // 获取所有已存在的关键词
+  const getExistingKeywords = useCallback((nodeMap: Map<string, MindNode>): string[] => {
+    return Array.from(nodeMap.values()).map((n) => n.keyword);
+  }, []);
 
   // 发散关键词
   const expandKeyword = useCallback(async (keyword: string, nodeId: string) => {
@@ -57,10 +76,13 @@ export default function MindExpandPage() {
     });
 
     try {
+      // 获取已存在的所有关键词
+      const existingKeywords = getExistingKeywords(nodes);
+
       const response = await fetch('/api/mind-expand', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keyword, count: 6 }),
+        body: JSON.stringify({ keyword, count: 6, existingKeywords }),
       });
 
       const reader = response.body?.getReader();
@@ -116,7 +138,7 @@ export default function MindExpandPage() {
                 isLoading: false,
               });
               parentNode.children.push(childId);
-              allExistingKeywords.add(kw); // 添加到已存在集合，防止同批重复
+              allExistingKeywords.add(kw);
             }
           });
         }
@@ -133,7 +155,7 @@ export default function MindExpandPage() {
         return newNodes;
       });
     }
-  }, []);
+  }, [nodes, getExistingKeywords]);
 
   // 开始发散
   const startExpand = useCallback(() => {
@@ -167,7 +189,6 @@ export default function MindExpandPage() {
 
   // 重新开始
   const reset = useCallback(() => {
-    // 保存到历史
     if (nodes.size > 1) {
       const rootNode = Array.from(nodes.values()).find((n) => n.level === 0);
       if (rootNode) {
@@ -182,7 +203,6 @@ export default function MindExpandPage() {
         setHistory((prev) => [historyItem, ...prev].slice(0, 10));
       }
     }
-
     setNodes(new Map());
     setRootKeyword('');
   }, [nodes]);
@@ -200,8 +220,8 @@ export default function MindExpandPage() {
     expanded: Array.from(nodes.values()).filter((n) => n.isExpanded).length,
   };
 
-  // 按层级渲染节点
-  const renderNodes = (level: number, parentIds: string[] = []) => {
+  // 树形视图渲染
+  const renderTreeView = (level: number, parentIds: string[] = []) => {
     const levelNodes = Array.from(nodes.values()).filter((n) => n.level === level);
     const filteredNodes =
       level === 0 ? levelNodes : levelNodes.filter((n) => parentIds.includes(n.parentId || ''));
@@ -209,16 +229,14 @@ export default function MindExpandPage() {
     if (filteredNodes.length === 0) return null;
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-3">
         {filteredNodes.map((node) => (
           <div key={node.id} className="space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
               {/* 关键词标签 */}
               <Badge
                 variant="outline"
-                className={`cursor-pointer transition-all hover:border-primary ${
-                  node.level === 0 ? 'text-base px-4 py-1.5 font-semibold' : ''
-                }`}
+                className={`${levelColors[node.level % levelColors.length]} px-3 py-1 font-medium`}
               >
                 {node.keyword}
               </Badge>
@@ -227,7 +245,7 @@ export default function MindExpandPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 px-2 text-xs"
+                className="h-6 px-2 text-xs hover:bg-primary/10"
                 onClick={() => handleNodeExpand(node.id)}
                 disabled={node.isLoading}
               >
@@ -238,25 +256,96 @@ export default function MindExpandPage() {
                 ) : (
                   <Sparkles className="h-3 w-3 mr-1" />
                 )}
-                {node.isExpanded ? '继续发散' : '发散'}
+                {node.isExpanded ? '继续' : '发散'}
               </Button>
 
               {/* 子节点数量 */}
               {node.children.length > 0 && (
                 <span className="text-xs text-muted-foreground">
-                  ({node.children.length}个子节点)
+                  · {node.children.length}个
                 </span>
               )}
             </div>
 
             {/* 子节点树 */}
             {node.children.length > 0 && (
-              <div className="ml-6 border-l-2 border-border pl-4">
-                {renderNodes(level + 1, [node.id])}
+              <div className="ml-4 border-l-2 border-primary/20 pl-4">
+                {renderTreeView(level + 1, [node.id])}
               </div>
             )}
           </div>
         ))}
+      </div>
+    );
+  };
+
+  // 思维导图视图渲染
+  const renderMindMapView = () => {
+    const rootNode = Array.from(nodes.values()).find((n) => n.level === 0);
+    if (!rootNode) return null;
+
+    const renderNode = (nodeId: string, angle: number, radius: number, index: number, total: number) => {
+      const node = nodes.get(nodeId);
+      if (!node) return null;
+
+      // 计算位置（放射状布局）
+      const angleOffset = (2 * Math.PI) / total;
+      const currentAngle = angle + angleOffset * index - Math.PI / 2;
+      const x = 50 + radius * Math.cos(currentAngle);
+      const y = 50 + radius * Math.sin(currentAngle);
+
+      return (
+        <div
+          key={node.id}
+          className="absolute transform -translate-x-1/2 -translate-y-1/2"
+          style={{ left: `${x}%`, top: `${y}%` }}
+        >
+          <div className="flex flex-col items-center gap-1">
+            <Badge
+              variant="outline"
+              className={`${levelColors[node.level % levelColors.length]} px-2 py-0.5 text-xs font-medium cursor-pointer hover:scale-110 transition-transform`}
+              onClick={() => handleNodeExpand(node.id)}
+            >
+              {node.isLoading ? (
+                <Loader2 className="h-3 w-3 animate-spin mr-1" />
+              ) : (
+                <Sparkles className="h-3 w-3 mr-1" />
+              )}
+              {node.keyword}
+            </Badge>
+            {/* 子节点数量提示 */}
+            {node.children.length > 0 && (
+              <span className="text-[10px] text-muted-foreground">
+                {node.children.length}个
+              </span>
+            )}
+          </div>
+          {/* 递归渲染子节点 */}
+          {node.children.length > 0 && (
+            <div className="absolute" style={{ left: 0, top: 0 }}>
+              {node.children.map((childId, i) =>
+                renderNode(childId, currentAngle, radius * 0.6, i, node.children.length)
+              )}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    return (
+      <div ref={canvasRef} className="relative w-full h-[500px] bg-muted/20 rounded-lg">
+        {/* 中心节点 */}
+        <div className="absolute left-1/2 top-1/2 transform -translate-x-1/2 -translate-y-1/2">
+          <Badge
+            className="px-4 py-2 text-base font-bold bg-primary text-primary-foreground"
+          >
+            {rootNode.keyword}
+          </Badge>
+        </div>
+        {/* 第一层子节点 */}
+        {rootNode.children.map((childId, i) =>
+          renderNode(childId, 0, 30, i, rootNode.children.length)
+        )}
       </div>
     );
   };
@@ -289,7 +378,7 @@ export default function MindExpandPage() {
 
       {/* 统计和操作栏 */}
       {nodes.size > 0 && (
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <span>
               共 <strong className="text-foreground">{stats.total}</strong> 个关键词
@@ -301,10 +390,31 @@ export default function MindExpandPage() {
               已展开 <strong className="text-foreground">{stats.expanded}</strong> 个
             </span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
+            {/* 视图切换 */}
+            <div className="flex border rounded-md">
+              <Button
+                variant={viewMode === 'tree' ? 'default' : 'ghost'}
+                size="sm"
+                className="rounded-r-none"
+                onClick={() => setViewMode('tree')}
+              >
+                <GitBranch className="h-4 w-4 mr-1" />
+                树形
+              </Button>
+              <Button
+                variant={viewMode === 'mindmap' ? 'default' : 'ghost'}
+                size="sm"
+                className="rounded-l-none"
+                onClick={() => setViewMode('mindmap')}
+              >
+                <CircleDot className="h-4 w-4 mr-1" />
+                导图
+              </Button>
+            </div>
             <Button variant="outline" size="sm" onClick={exportKeywords}>
               <Copy className="mr-2 h-4 w-4" />
-              导出全部
+              导出
             </Button>
             <Button
               variant="outline"
@@ -312,11 +422,11 @@ export default function MindExpandPage() {
               onClick={() => setShowHistory(!showHistory)}
             >
               <History className="mr-2 h-4 w-4" />
-              历史 ({history.length})
+              历史
             </Button>
             <Button variant="outline" size="sm" onClick={reset}>
               <RotateCcw className="mr-2 h-4 w-4" />
-              重新开始
+              重置
             </Button>
           </div>
         </div>
@@ -355,13 +465,17 @@ export default function MindExpandPage() {
         </Card>
       )}
 
-      {/* 发散树 */}
+      {/* 发散视图 */}
       {nodes.size > 0 && (
         <Card>
           <CardContent className="p-6">
-            <ScrollArea className="h-[500px]">
-              <div className="space-y-4">{renderNodes(0)}</div>
-            </ScrollArea>
+            {viewMode === 'tree' ? (
+              <ScrollArea className="h-[500px]">
+                <div className="space-y-4">{renderTreeView(0)}</div>
+              </ScrollArea>
+            ) : (
+              renderMindMapView()
+            )}
           </CardContent>
         </Card>
       )}
@@ -376,9 +490,10 @@ export default function MindExpandPage() {
               <ul className="mx-auto max-w-md space-y-2 text-left text-sm">
                 <li>1. 在上方输入框中输入一个起点关键词</li>
                 <li>2. 点击「开始发散」生成第一层关键词</li>
-                <li>3. 点击任意关键词旁的「发散」按钮继续深入</li>
-                <li>4. 已发散的关键词可以点击「继续发散」追加更多</li>
-                <li>5. 随时导出所有关键词或查看历史记录</li>
+                <li>3. 点击关键词旁的「发散」按钮继续深入</li>
+                <li>4. 已发散的节点可以点击「继续」追加更多</li>
+                <li>5. 切换「树形/导图」查看不同视图</li>
+                <li>6. 随时导出所有关键词或查看历史记录</li>
               </ul>
             </div>
           </CardContent>

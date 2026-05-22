@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const { keyword, count = 6 } = await request.json();
+    const { keyword, count = 6, existingKeywords = [] } = await request.json();
 
     if (!keyword || typeof keyword !== 'string') {
       return new Response(JSON.stringify({ error: '关键词不能为空' }), {
@@ -19,7 +19,13 @@ export async function POST(request: NextRequest) {
     const config = new Config();
     const client = new LLMClient(config, customHeaders);
 
+    // 构建已有词汇提示
+    const existingHint = existingKeywords.length > 0 
+      ? `\n\n已有的关键词（请勿生成相同或语义相近的词）：\n${existingKeywords.join('、')}` 
+      : '';
+
     const systemPrompt = `你是一个创意思维发散助手。你的任务是根据用户给定的关键词，发散出 ${count} 个相关的关键词。
+${existingHint}
 
 规则：
 1. 关键词要多样化，涵盖不同维度（相关概念、应用场景、技术领域、延伸思考等）
@@ -29,7 +35,8 @@ export async function POST(request: NextRequest) {
 5. **重要**：确保每个关键词有明显的语义差异，不要输出意思相近或同义的词
    - 错误示例：兼职创收、兼职增收、兼职赚钱（意思太相似）
    - 正确示例：兼职创收、技能变现、副业规划、自由职业（各有不同侧重点）
-6. 如果某个词与已生成的词含义相近，请替换成不同维度的词`;
+6. 如果某个词与已生成的词或已有词汇含义相近，请替换成不同维度的词
+7. 确保新生成的词与已有词汇在语义上有明显区分`;
 
     const messages = [
       { role: 'system' as const, content: systemPrompt },
