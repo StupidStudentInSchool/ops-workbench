@@ -97,14 +97,14 @@ export default function MindExpandPage() {
           parentNode.isLoading = false;
           parentNode.isExpanded = true;
 
-          // 获取已存在的子节点关键词，避免重复
-          const existingKeywords = new Set(
-            parentNode.children.map((childId) => newNodes.get(childId)?.keyword).filter(Boolean)
+          // 获取整个树中已存在的所有关键词，避免重复
+          const allExistingKeywords = new Set(
+            Array.from(newNodes.values()).map((n) => n.keyword)
           );
 
           // 添加新的子节点（过滤重复）
           keywords.forEach((kw) => {
-            if (!existingKeywords.has(kw)) {
+            if (!allExistingKeywords.has(kw)) {
               const childId = generateId();
               newNodes.set(childId, {
                 id: childId,
@@ -116,6 +116,7 @@ export default function MindExpandPage() {
                 isLoading: false,
               });
               parentNode.children.push(childId);
+              allExistingKeywords.add(kw); // 添加到已存在集合，防止同批重复
             }
           });
         }
