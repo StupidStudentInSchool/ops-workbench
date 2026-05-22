@@ -16,6 +16,9 @@ import {
   Plus,
   GitBranch,
   CircleDot,
+  Maximize2,
+  Minimize2,
+  Move,
 } from 'lucide-react';
 
 interface MindNode {
@@ -26,6 +29,12 @@ interface MindNode {
   children: string[];
   isExpanded: boolean;
   isLoading: boolean;
+}
+
+// 节点位置接口
+interface NodePosition {
+  x: number;
+  y: number;
 }
 
 interface HistoryItem {
@@ -54,7 +63,14 @@ export default function MindExpandPage() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('tree');
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const fullscreenRef = useRef<HTMLDivElement>(null);
+  
+  // 节点位置状态 - 用于拖拽
+  const [nodePositions, setNodePositions] = useState<Map<string, NodePosition>>(new Map());
+  const [draggingNode, setDraggingNode] = useState<string | null>(null);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // 生成唯一 ID
   const generateId = () => `node_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -279,19 +295,22 @@ export default function MindExpandPage() {
     );
   };
 
-  // 思维导图视图渲染 - 带 SVG 连线
-  const renderMindMapView = () => {
+  // 初始化节点位置
+  const initializePositions = useCallback(() => {
     const rootNode = Array.from(nodes.values()).find((n) => n.level === 0);
-    if (!rootNode) return null;
+    if (!rootNode) return;
 
-    // 存储所有节点位置用于画线
-    const nodePositions: Map<string, { x: number; y: number }> = new Map();
+    const newPositions = new Map<string, NodePosition>();
+    const canvasWidth = isFullscreen ? window.innerWidth : 800;
+    const canvasHeight = isFullscreen ? window.innerHeight : 500;
+    const centerX = canvasWidth / 2;
+    const centerY = canvasHeight / 2;
 
-    // 计算节点位置
+    // 计算节点位置（极坐标转笛卡尔坐标）
     const calculatePositions = (
       nodeId: string,
-      centerX: number,
-      centerY: number,
+      parentX: number,
+      parentY: number,
       startAngle: number,
       radius: number,
       index: number,
@@ -300,28 +319,105 @@ export default function MindExpandPage() {
       const node = nodes.get(nodeId);
       if (!node) return;
 
-      const angleOffset = (2 * Math.PI) / total;
+      const angleOffset = (2 * Math.PI) / Math.max(total, 1);
       const currentAngle = startAngle + angleOffset * index - Math.PI / 2;
-      const x = centerX + radius * Math.cos(currentAngle);
-      const y = centerY + radius * Math.sin(currentAngle);
+      const x = parentX + radius * Math.cos(currentAngle);
+      const y = parentY + radius * Math.sin(currentAngle);
 
-      nodePositions.set(nodeId, { x, y });
+      newPositions.set(nodeId, { x, y });
 
       // 递归计算子节点位置
       if (node.children.length > 0) {
+        const childRadius = radius * 0.6;
         node.children.forEach((childId, i) => {
-          calculatePositions(childId, x, y, currentAngle - Math.PI / 4, radius * 0.5, i, node.children.length);
+          calculatePositions(childId, x, y, currentAngle - Math.PI / 3, childRadius, i, node.children.length);
         });
       }
     };
 
-    // 从中心开始计算
-    const centerPos = { x: 50, y: 50 };
-    nodePositions.set(rootNode.id, centerPos);
+    // 根节点在中心
+    newPositions.set(rootNode.id, { x: centerX, y: centerY });
 
+    // 计算子节点位置
+    const firstRadius = Math.min(canvasWidth, canvasHeight) * 0.25;
     rootNode.children.forEach((childId, i) => {
-      calculatePositions(childId, 50, 50, 0, 35, i, rootNode.children.length);
+      calculatePositions(childId, centerX, centerY, 0, firstRadius, i, rootNode.children.length);
     });
+
+    setNodePositions(newPositions);
+  }, [nodes, isFullscreen]);
+
+  // 当节点变化时初始化位置
+  useEffect(() => {
+    if (viewMode === 'mindmap' && nodes.size > 0) {
+      // 只为新节点设置位置
+      const newPositions = new Map(nodePositions);
+      let needsInit = false;
+      
+      nodes.forEach((node, id) => {
+        if (!newPositions.has(id)) {
+          needsInit = true;
+        }
+      });
+      
+      if (needsInit || nodePositions.size === 0) {
+        initializePositions();
+      }
+    }
+  }, [nodes, viewMode, initializePositions, nodePositions]);
+
+  // 拖拽开始
+  const handleDragStart = (e: React.MouseEvent, nodeId: string) => {
+    e.preventDefault();
+    const pos = nodePositions.get(nodeId);
+    if (!pos) return;
+    
+    setDraggingNode(nodeId);
+    setDragOffset({ x: e.clientX - pos.x, y: e.clientY - pos.y });
+  };
+
+  // 拖拽移动
+  useEffect(() => {
+    if (!draggingNode) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      setNodePositions(prev => {
+        const newPositions = new Map(prev);
+        const currentPos = newPositions.get(draggingNode);
+        if (currentPos) {
+          newPositions.set(draggingNode, {
+            x: e.clientX - dragOffset.x,
+            y: e.clientY - dragOffset.y
+          });
+        }
+        return newPositions;
+      });
+    };
+
+    const handleMouseUp = () => {
+      setDraggingNode(null);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [draggingNode, dragOffset]);
+
+  // 切换全屏
+  const toggleFullscreen = () => {
+    setIsFullscreen(!isFullscreen);
+    // 延迟重新计算位置
+    setTimeout(() => initializePositions(), 100);
+  };
+
+  // 思维导图视图渲染 - 支持拖拽
+  const renderMindMapView = () => {
+    const rootNode = Array.from(nodes.values()).find((n) => n.level === 0);
+    if (!rootNode) return null;
 
     // 生成连线
     const renderLines = (nodeId: string): JSX.Element[] => {
@@ -338,13 +434,13 @@ export default function MindExpandPage() {
           lines.push(
             <line
               key={`line-${nodeId}-${childId}`}
-              x1={`${parentPos.x}%`}
-              y1={`${parentPos.y}%`}
-              x2={`${childPos.x}%`}
-              y2={`${childPos.y}%`}
+              x1={parentPos.x}
+              y1={parentPos.y}
+              x2={childPos.x}
+              y2={childPos.y}
               stroke="currentColor"
-              strokeWidth="1.5"
-              strokeOpacity="0.3"
+              strokeWidth="2"
+              strokeOpacity="0.4"
               className="text-primary"
             />
           );
@@ -363,8 +459,12 @@ export default function MindExpandPage() {
       return (
         <div
           key={node.id}
-          className="absolute transform -translate-x-1/2 -translate-y-1/2 z-10"
-          style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
+          className={`absolute z-10 ${draggingNode === nodeId ? 'cursor-grabbing' : 'cursor-grab'}`}
+          style={{ 
+            left: pos.x, 
+            top: pos.y,
+            transform: 'translate(-50%, -50%)'
+          }}
         >
           <div className="flex flex-col items-center gap-1">
             <Badge
@@ -372,23 +472,34 @@ export default function MindExpandPage() {
               className={`${
                 node.level === 0
                   ? 'px-4 py-2 text-base font-bold bg-primary text-primary-foreground'
-                  : `${levelColors[node.level % levelColors.length]} px-2 py-0.5 text-xs font-medium`
-              } cursor-pointer hover:scale-110 transition-transform`}
-              onClick={() => handleNodeExpand(node.id)}
+                  : `${levelColors[node.level % levelColors.length]} px-3 py-1 text-sm font-medium`
+              } shadow-md hover:shadow-lg transition-shadow`}
+              onMouseDown={(e) => handleDragStart(e, node.id)}
             >
-              {node.isLoading ? (
-                <Loader2 className="h-3 w-3 animate-spin mr-1" />
-              ) : node.level === 0 ? (
-                null
-              ) : (
-                <Sparkles className="h-3 w-3 mr-1" />
-              )}
-              {node.keyword}
+              <div className="flex items-center gap-1">
+                <Move className="h-3 w-3 opacity-50" />
+                {node.isLoading ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3 opacity-70" />
+                )}
+                <span>{node.keyword}</span>
+              </div>
             </Badge>
+            {/* 发散按钮 */}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-5 px-2 text-[10px] bg-background/80 hover:bg-primary/10"
+              onClick={() => handleNodeExpand(node.id)}
+              disabled={node.isLoading}
+            >
+              {node.isExpanded ? '+ 继续发散' : '发散'}
+            </Button>
             {/* 子节点数量提示 */}
             {node.children.length > 0 && (
-              <span className="text-[10px] text-muted-foreground">
-                {node.children.length}个
+              <span className="text-[10px] text-muted-foreground bg-background/50 px-1 rounded">
+                {node.children.length}个子节点
               </span>
             )}
           </div>
@@ -405,8 +516,52 @@ export default function MindExpandPage() {
 
     const allNodeIds = getAllNodeIds(rootNode.id);
 
+    const containerStyle = isFullscreen 
+      ? { width: '100vw', height: '100vh' }
+      : { width: '100%', height: '500px' };
+
     return (
-      <div ref={canvasRef} className="relative w-full h-[500px] bg-muted/20 rounded-lg overflow-hidden">
+      <div 
+        ref={isFullscreen ? fullscreenRef : canvasRef} 
+        className={`relative bg-muted/20 rounded-lg overflow-hidden ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}
+        style={containerStyle}
+      >
+        {/* 工具栏 */}
+        <div className="absolute top-2 right-2 z-20 flex gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={initializePositions}
+            className="bg-background/80"
+          >
+            <RotateCcw className="h-4 w-4 mr-1" />
+            重置布局
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={toggleFullscreen}
+            className="bg-background/80"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-4 w-4 mr-1" />
+                退出全屏
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-4 w-4 mr-1" />
+                全屏
+              </>
+            )}
+          </Button>
+        </div>
+
+        {/* 提示 */}
+        <div className="absolute bottom-2 left-2 z-20 text-xs text-muted-foreground bg-background/50 px-2 py-1 rounded">
+          💡 拖拽节点可调整位置
+        </div>
+
         {/* SVG 连线层 */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none">
           {renderLines(rootNode.id)}
