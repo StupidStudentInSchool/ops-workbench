@@ -441,21 +441,20 @@ export default function MindExpandPage() {
               开始发散
             </Button>
             {/* 历史记录入口 - 始终显示 */}
-            {history.length > 0 && (
-              <Button
-                variant="outline"
-                onClick={() => setShowHistory(!showHistory)}
-              >
-                <History className="mr-2 h-4 w-4" />
-                历史 ({history.length})
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              onClick={() => setShowHistory(!showHistory)}
+              className={showHistory ? 'border-primary' : ''}
+            >
+              <History className="mr-2 h-4 w-4" />
+              历史{history.length > 0 && ` (${history.length})`}
+            </Button>
           </div>
         </CardContent>
       </Card>
 
       {/* 历史记录面板 */}
-      {showHistory && history.length > 0 && (
+      {showHistory && (
         <Card className="mb-4 border-primary/50">
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-3">
@@ -467,31 +466,37 @@ export default function MindExpandPage() {
                 收起
               </Button>
             </div>
-            <ScrollArea className="h-40">
-              <div className="space-y-2">
-                {history.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 p-3 hover:bg-muted transition-colors"
-                    onClick={() => {
-                      setNodes(new Map(item.nodes));
-                      setRootKeyword(item.rootKeyword);
-                      setShowHistory(false);
-                    }}
-                  >
-                    <div>
-                      <span className="font-medium">{item.rootKeyword}</span>
-                      <span className="ml-2 text-sm text-muted-foreground">
-                        {item.totalKeywords} 个关键词 · {item.maxLevel} 层
+            {history.length === 0 ? (
+              <div className="text-center text-muted-foreground py-6">
+                暂无历史记录，开始发散后会自动保存
+              </div>
+            ) : (
+              <ScrollArea className="h-40">
+                <div className="space-y-2">
+                  {history.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 p-3 hover:bg-muted transition-colors"
+                      onClick={() => {
+                        setNodes(new Map(item.nodes));
+                        setRootKeyword(item.rootKeyword);
+                        setShowHistory(false);
+                      }}
+                    >
+                      <div>
+                        <span className="font-medium">{item.rootKeyword}</span>
+                        <span className="ml-2 text-sm text-muted-foreground">
+                          {item.totalKeywords} 个关键词 · {item.maxLevel} 层
+                        </span>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {item.timestamp.toLocaleTimeString()}
                       </span>
                     </div>
-                    <span className="text-xs text-muted-foreground">
-                      {item.timestamp.toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
+                  ))}
+                </div>
+              </ScrollArea>
+            )}
           </CardContent>
         </Card>
       )}
