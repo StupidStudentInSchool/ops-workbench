@@ -42,8 +42,8 @@ interface HistoryItem {
   rootKeyword: string;
   totalKeywords: number;
   maxLevel: number;
-  timestamp: Date;
-  nodes: Map<string, MindNode>;
+  timestamp: string;
+  nodes: MindNode[]; // 改用数组存储，便于序列化
 }
 
 type ViewMode = 'tree' | 'mindmap';
@@ -71,6 +71,28 @@ export default function MindExpandPage() {
   const [nodePositions, setNodePositions] = useState<Map<string, NodePosition>>(new Map());
   const [draggingNode, setDraggingNode] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // 从 localStorage 加载历史记录
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('mind-expand-history');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setHistory(parsed);
+      }
+    } catch (e) {
+      console.error('Failed to load history:', e);
+    }
+  }, []);
+
+  // 保存历史记录到 localStorage
+  const saveHistory = useCallback((newHistory: HistoryItem[]) => {
+    try {
+      localStorage.setItem('mind-expand-history', JSON.stringify(newHistory));
+    } catch (e) {
+      console.error('Failed to save history:', e);
+    }
+  }, []);
 
   // 生成唯一 ID
   const generateId = () => `node_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -213,15 +235,18 @@ export default function MindExpandPage() {
           rootKeyword: rootNode.keyword,
           totalKeywords: nodes.size,
           maxLevel: Math.max(...Array.from(nodes.values()).map((n) => n.level)),
-          timestamp: new Date(),
-          nodes: new Map(nodes),
+          timestamp: new Date().toISOString(),
+          nodes: Array.from(nodes.values()), // 转换为数组
         };
-        setHistory((prev) => [historyItem, ...prev].slice(0, 10));
+        const newHistory = [historyItem, ...history].slice(0, 10);
+        setHistory(newHistory);
+        saveHistory(newHistory);
       }
     }
     setNodes(new Map());
     setRootKeyword('');
-  }, [nodes]);
+    setNodePositions(new Map());
+  }, [nodes, history, saveHistory]);
 
   // 导出所有关键词
   const exportKeywords = useCallback(() => {
@@ -301,8 +326,8 @@ export default function MindExpandPage() {
     if (!rootNode) return;
 
     const newPositions = new Map<string, NodePosition>();
-    const canvasWidth = isFullscreen ? window.innerWidth : 800;
-    const canvasHeight = isFullscreen ? window.innerHeight : 500;
+    const canvasWidth = canvasRef.current?.offsetWidth || 800;
+    const canvasHeight = isFullscreen ? window.innerHeight * 0.8 : 500;
     const centerX = canvasWidth / 2;
     const centerY = canvasHeight / 2;
 
@@ -517,13 +542,13 @@ export default function MindExpandPage() {
     const allNodeIds = getAllNodeIds(rootNode.id);
 
     const containerStyle = isFullscreen 
-      ? { width: '100vw', height: '100vh' }
+      ? { width: '100%', height: '80vh' }
       : { width: '100%', height: '500px' };
 
     return (
       <div 
         ref={isFullscreen ? fullscreenRef : canvasRef} 
-        className={`relative bg-muted/20 rounded-lg overflow-hidden ${isFullscreen ? 'fixed inset-0 z-50' : ''}`}
+        className={`relative bg-muted/20 rounded-lg overflow-hidden transition-all duration-300 ${isFullscreen ? 'h-[80vh]' : 'h-[500px]'}`}
         style={containerStyle}
       >
         {/* 工具栏 */}
@@ -546,12 +571,12 @@ export default function MindExpandPage() {
             {isFullscreen ? (
               <>
                 <Minimize2 className="h-4 w-4 mr-1" />
-                退出全屏
+                缩小
               </>
             ) : (
               <>
                 <Maximize2 className="h-4 w-4 mr-1" />
-                全屏
+                放大
               </>
             )}
           </Button>
@@ -633,7 +658,12 @@ export default function MindExpandPage() {
                       key={item.id}
                       className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 p-3 hover:bg-muted transition-colors"
                       onClick={() => {
-                        setNodes(new Map(item.nodes));
+                        // 将数组转换回 Map
+                        const nodeMap = new Map<string, MindNode>();
+                        item.nodes.forEach((node) => {
+                          nodeMap.set(node.id, node);
+                        });
+                        setNodes(nodeMap);
                         setRootKeyword(item.rootKeyword);
                         setShowHistory(false);
                       }}
@@ -645,7 +675,7 @@ export default function MindExpandPage() {
                         </span>
                       </div>
                       <span className="text-xs text-muted-foreground">
-                        {item.timestamp.toLocaleTimeString()}
+                        {new Date(item.timestamp).toLocaleTimeString()}
                       </span>
                     </div>
                   ))}
