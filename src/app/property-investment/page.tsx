@@ -17,6 +17,23 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Calculator,
   Info,
   TrendingUp,
@@ -31,6 +48,10 @@ import {
   Wallet,
   BarChart3,
   Landmark,
+  Save,
+  Bookmark,
+  Trash2,
+  ChevronDown,
 } from "lucide-react";
 
 interface InvestmentParams {
@@ -79,6 +100,14 @@ interface CostBreakdown {
   actualCashFlow: number;
 }
 
+interface SavedConfig {
+  id: string;
+  name: string;
+  params: InvestmentParams;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export default function PropertyInvestmentPage() {
   const [params, setParams] = useState<InvestmentParams>({
     monthlyRent: 450,
@@ -107,6 +136,71 @@ export default function PropertyInvestmentPage() {
     recommendedRange: { min: number; max: number };
     riskWarnings: string[];
   } | null>(null);
+
+  // 保存配置相关状态
+  const [savedConfigs, setSavedConfigs] = useState<SavedConfig[]>([]);
+  const [configName, setConfigName] = useState("");
+  const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
+
+  // 从 localStorage 加载保存的配置
+  useEffect(() => {
+    const saved = localStorage.getItem("property-investment-configs");
+    if (saved) {
+      try {
+        setSavedConfigs(JSON.parse(saved));
+      } catch (e) {
+        console.error("Failed to load saved configs:", e);
+      }
+    }
+  }, []);
+
+  // 保存配置到 localStorage
+  const saveConfigsToStorage = (configs: SavedConfig[]) => {
+    localStorage.setItem("property-investment-configs", JSON.stringify(configs));
+  };
+
+  // 保存当前配置
+  const handleSaveConfig = () => {
+    if (!configName.trim()) return;
+    
+    const now = new Date().toISOString();
+    const newConfig: SavedConfig = {
+      id: Date.now().toString(),
+      name: configName.trim(),
+      params: { ...params },
+      createdAt: now,
+      updatedAt: now,
+    };
+    
+    const updatedConfigs = [...savedConfigs, newConfig];
+    setSavedConfigs(updatedConfigs);
+    saveConfigsToStorage(updatedConfigs);
+    setConfigName("");
+    setIsSaveDialogOpen(false);
+  };
+
+  // 加载配置
+  const handleLoadConfig = (config: SavedConfig) => {
+    setParams(config.params);
+  };
+
+  // 删除配置
+  const handleDeleteConfig = (id: string) => {
+    const updatedConfigs = savedConfigs.filter(c => c.id !== id);
+    setSavedConfigs(updatedConfigs);
+    saveConfigsToStorage(updatedConfigs);
+  };
+
+  // 更新配置（覆盖保存）
+  const handleUpdateConfig = (id: string) => {
+    const updatedConfigs = savedConfigs.map(c => 
+      c.id === id 
+        ? { ...c, params: { ...params }, updatedAt: new Date().toISOString() }
+        : c
+    );
+    setSavedConfigs(updatedConfigs);
+    saveConfigsToStorage(updatedConfigs);
+  };
 
   // 计算等额本息月供
   const calculateMonthlyPayment = (principal: number, annualRate: number, years: number) => {
@@ -640,6 +734,102 @@ export default function PropertyInvestmentPage() {
           </Tabs>
 
           {/* 操作按钮 */}
+          <div className="flex gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" className="flex-1">
+                  <Bookmark className="h-4 w-4 mr-2" />
+                  配置方案
+                  <ChevronDown className="h-4 w-4 ml-1" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-72">
+                <DropdownMenuLabel>已保存的配置</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {savedConfigs.length === 0 ? (
+                  <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+                    暂无保存的配置
+                  </div>
+                ) : (
+                  savedConfigs.map((config) => (
+                    <DropdownMenuItem
+                      key={config.id}
+                      className="flex items-center justify-between p-2"
+                      onSelect={(e) => {
+                        e.preventDefault();
+                      }}
+                    >
+                      <div 
+                        className="flex-1 cursor-pointer"
+                        onClick={() => handleLoadConfig(config)}
+                      >
+                        <div className="font-medium">{config.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          月租 {config.params.monthlyRent}元 · 面积 {config.params.propertyArea}㎡
+                        </div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteConfig(config.id);
+                        }}
+                      >
+                        <Trash2 className="h-3 w-3 text-destructive" />
+                      </Button>
+                    </DropdownMenuItem>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            
+            <Dialog open={isSaveDialogOpen} onOpenChange={setIsSaveDialogOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" className="flex-1">
+                  <Save className="h-4 w-4 mr-2" />
+                  保存
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>保存当前配置</DialogTitle>
+                  <DialogDescription>
+                    为当前配置方案命名，方便下次快速加载
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="py-4">
+                  <Label htmlFor="configName">配置名称</Label>
+                  <Input
+                    id="configName"
+                    value={configName}
+                    onChange={(e) => setConfigName(e.target.value)}
+                    placeholder="例如：海淀区50平小户型"
+                    className="mt-2"
+                  />
+                  <div className="mt-3 text-sm text-muted-foreground">
+                    <p>当前配置摘要：</p>
+                    <ul className="mt-1 space-y-0.5">
+                      <li>• 月租金：{params.monthlyRent} 元</li>
+                      <li>• 房屋面积：{params.propertyArea} ㎡</li>
+                      <li>• 物业费：{params.propertyFee} 元/㎡/月</li>
+                      <li>• 贷款：{params.includeLoan ? `${params.downPaymentRatio}%首付，${params.loanRate}%利率` : '无'}</li>
+                    </ul>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setIsSaveDialogOpen(false)}>
+                    取消
+                  </Button>
+                  <Button onClick={handleSaveConfig} disabled={!configName.trim()}>
+                    保存配置
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
+          
           <div className="flex gap-3">
             <Button variant="outline" onClick={resetParams} className="flex-1">
               <RotateCcw className="h-4 w-4 mr-2" />
