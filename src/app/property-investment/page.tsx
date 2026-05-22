@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -24,55 +25,131 @@ import {
   Home,
   Copy,
   RotateCcw,
-  ArrowRight,
-  CheckCircle2,
+  AlertTriangle,
+  PiggyBank,
+  Building2,
+  Wallet,
+  BarChart3,
+  Landmark,
 } from "lucide-react";
 
 interface InvestmentParams {
+  // 基础收益
   monthlyRent: number;
-  fundCostRate: number;
-  auctionFeeRate: number;
+  // 持有成本
+  propertyFee: number; // 物业费（元/月/平米）
+  propertyArea: number; // 房屋面积（平米）
+  repairFund: number; // 维修基金（元/年）
+  agencyFeeRate: number; // 中介费率（出租时）
   taxRate: number;
   vacancyRate: number;
+  // 资金成本
+  fundCostRate: number;
+  // 法拍
   includeAuction: boolean;
+  auctionFeeRate: number;
+  // 贷款
+  includeLoan: boolean;
+  downPaymentRatio: number; // 首付比例
+  loanRate: number; // 贷款利率
+  loanYears: number; // 贷款年限
+  // 房价涨幅
+  includeAppreciation: boolean;
+  appreciationRate: number; // 房价年涨幅
 }
 
 interface ROIRow {
   roi: number;
   buyPrice: number;
   auctionPrice: number | null;
+  monthlyPayment: number | null;
+  cashOnCashROI: number | null; // 现金回报率
+  totalROI: number | null; // 包含增值的总回报率
   suggestion: string;
   level: "neutral" | "good" | "excellent" | "warning";
+}
+
+interface CostBreakdown {
+  annualRent: number;
+  propertyFeeYear: number;
+  agencyFeeYear: number;
+  totalDeductions: number;
+  netAnnualIncome: number;
+  annualLoanPayment: number;
+  actualCashFlow: number;
 }
 
 export default function PropertyInvestmentPage() {
   const [params, setParams] = useState<InvestmentParams>({
     monthlyRent: 450,
-    fundCostRate: 3,
-    auctionFeeRate: 6,
+    propertyFee: 2.5,
+    propertyArea: 50,
+    repairFund: 1000,
+    agencyFeeRate: 8.33, // 约1个月租金
     taxRate: 0,
     vacancyRate: 5,
+    fundCostRate: 3,
     includeAuction: false,
+    auctionFeeRate: 6,
+    includeLoan: false,
+    downPaymentRatio: 30,
+    loanRate: 4.2,
+    loanYears: 30,
+    includeAppreciation: false,
+    appreciationRate: 3,
   });
 
+  const [activeTab, setActiveTab] = useState("basic");
+  const [costBreakdown, setCostBreakdown] = useState<CostBreakdown | null>(null);
   const [results, setResults] = useState<{
-    annualRent: number;
-    netAnnualIncome: number;
     fundCostLine: number;
     roiTable: ROIRow[];
     recommendedRange: { min: number; max: number };
+    riskWarnings: string[];
   } | null>(null);
+
+  // 计算等额本息月供
+  const calculateMonthlyPayment = (principal: number, annualRate: number, years: number) => {
+    const monthlyRate = annualRate / 100 / 12;
+    const months = years * 12;
+    if (monthlyRate === 0) return principal / months;
+    return principal * monthlyRate * Math.pow(1 + monthlyRate, months) / (Math.pow(1 + monthlyRate, months) - 1);
+  };
 
   // 计算逻辑
   const calculateInvestment = () => {
     const annualRent = params.monthlyRent * 12;
     
-    // 净年收益 = 年租金 × (1 - 税费率 - 空置率)
-    const netAnnualIncome = annualRent * (1 - params.taxRate / 100 - params.vacancyRate / 100);
+    // 持有成本计算
+    const propertyFeeYear = params.propertyFee * params.propertyArea * 12;
+    const agencyFeeYear = params.monthlyRent * (params.agencyFeeRate / 100) * 12; // 每年出租时支付
+    const vacancyLoss = annualRent * (params.vacancyRate / 100);
+    const taxCost = annualRent * (params.taxRate / 100);
     
-    // 资金成本线（3% ROI对应的买入价）
+    // 总扣除额
+    const totalDeductions = propertyFeeYear + params.repairFund + agencyFeeYear + vacancyLoss + taxCost;
+    
+    // 净年收益 = 年租金 - 持有成本
+    const netAnnualIncome = annualRent - totalDeductions;
+    
+    // 资金成本线
     const fundCostLine = netAnnualIncome / (params.fundCostRate / 100);
     
+    // 收集风险提示
+    const riskWarnings: string[] = [];
+    if (params.vacancyRate > 10) {
+      riskWarnings.push(`空置率较高（${params.vacancyRate}%），可能影响现金流稳定性`);
+    }
+    if (params.propertyFee * params.propertyArea > params.monthlyRent * 0.3) {
+      riskWarnings.push(`物业费占租金比例较高，需关注持有成本`);
+    }
+    if (params.includeLoan && params.loanRate > 5) {
+      riskWarnings.push(`贷款利率较高（${params.loanRate}%），月供压力大`);
+    }
+    if (netAnnualIncome < annualRent * 0.5) {
+      riskWarnings.push(`净收益率低于50%，需关注成本结构`);
+    }
+
     // ROI表格
     const roiLevels = [3, 4, 5, 6, 8, 10];
     const roiTable: ROIRow[] = roiLevels.map((roi) => {
@@ -80,6 +157,28 @@ export default function PropertyInvestmentPage() {
       const auctionPrice = params.includeAuction
         ? buyPrice / (1 + params.auctionFeeRate / 100)
         : null;
+      
+      // 贷款计算
+      let monthlyPayment: number | null = null;
+      let cashOnCashROI: number | null = null;
+      let totalROI: number | null = null;
+      
+      if (params.includeLoan) {
+        const downPayment = buyPrice * (params.downPaymentRatio / 100);
+        const loanAmount = buyPrice - downPayment;
+        monthlyPayment = calculateMonthlyPayment(loanAmount, params.loanRate, params.loanYears);
+        const annualLoanPayment = monthlyPayment * 12;
+        
+        // 现金回报率 = (净年收益 - 年月供) / 首付
+        const actualCashFlow = netAnnualIncome - annualLoanPayment;
+        cashOnCashROI = actualCashFlow / downPayment * 100;
+        
+        // 包含增值的总回报率
+        if (params.includeAppreciation) {
+          const appreciationGain = buyPrice * (params.appreciationRate / 100);
+          totalROI = (actualCashFlow + appreciationGain) / downPayment * 100;
+        }
+      }
       
       let suggestion = "";
       let level: "neutral" | "good" | "excellent" | "warning" = "neutral";
@@ -101,7 +200,16 @@ export default function PropertyInvestmentPage() {
         level = "warning";
       }
       
-      return { roi, buyPrice, auctionPrice, suggestion, level };
+      return { 
+        roi, 
+        buyPrice, 
+        auctionPrice, 
+        monthlyPayment,
+        cashOnCashROI,
+        totalROI,
+        suggestion, 
+        level 
+      };
     });
     
     // 推荐买入区间（5%-8% ROI）
@@ -110,12 +218,21 @@ export default function PropertyInvestmentPage() {
       max: Math.round(netAnnualIncome / 0.05),
     };
     
-    setResults({
+    setCostBreakdown({
       annualRent,
+      propertyFeeYear,
+      agencyFeeYear,
+      totalDeductions,
       netAnnualIncome,
+      annualLoanPayment: 0,
+      actualCashFlow: netAnnualIncome,
+    });
+    
+    setResults({
       fundCostLine,
       roiTable,
       recommendedRange,
+      riskWarnings,
     });
   };
 
@@ -126,29 +243,26 @@ export default function PropertyInvestmentPage() {
 
   // 复制结果
   const copyResults = () => {
-    if (!results) return;
+    if (!results || !costBreakdown) return;
     
     let text = `🏠 房产投资评估报告\n\n`;
     text += `📊 基础收益\n`;
     text += `• 月租金: ${params.monthlyRent} 元\n`;
-    text += `• 年租金: ${results.annualRent.toLocaleString()} 元\n`;
-    text += `• 净年收益: ${results.netAnnualIncome.toLocaleString()} 元\n\n`;
+    text += `• 年租金: ${costBreakdown.annualRent.toLocaleString()} 元\n`;
+    text += `• 净年收益: ${costBreakdown.netAnnualIncome.toLocaleString()} 元\n\n`;
     
-    text += `💰 成本参数\n`;
-    text += `• 资金成本: ${params.fundCostRate}%\n`;
-    text += `• 税费率: ${params.taxRate}%\n`;
-    text += `• 空置率: ${params.vacancyRate}%\n`;
-    if (params.includeAuction) {
-      text += `• 法拍费率: ${params.auctionFeeRate}%\n`;
-    }
-    text += `\n📈 合理买入价参考\n`;
+    text += `💰 持有成本明细\n`;
+    text += `• 物业费: ${costBreakdown.propertyFeeYear.toLocaleString()} 元/年\n`;
+    text += `• 维修基金: ${params.repairFund.toLocaleString()} 元/年\n`;
+    text += `• 中介费: ${costBreakdown.agencyFeeYear.toLocaleString()} 元/年\n`;
+    text += `• 空置损失: ${(costBreakdown.annualRent * params.vacancyRate / 100).toLocaleString()} 元/年\n`;
+    text += `• 税费: ${(costBreakdown.annualRent * params.taxRate / 100).toLocaleString()} 元/年\n`;
+    text += `• 成本合计: ${costBreakdown.totalDeductions.toLocaleString()} 元/年\n\n`;
     
+    text += `📈 合理买入价参考\n`;
     results.roiTable.forEach((row) => {
       const priceStr = `≈ ${Math.round(row.buyPrice).toLocaleString()} 元`;
-      const auctionStr = row.auctionPrice
-        ? ` (法拍: ≈ ${Math.round(row.auctionPrice).toLocaleString()} 元)`
-        : "";
-      text += `• ${row.roi}% ROI: ${priceStr}${auctionStr} - ${row.suggestion}\n`;
+      text += `• ${row.roi}% ROI: ${priceStr} - ${row.suggestion}\n`;
     });
     
     text += `\n💡 推荐买入区间: ${results.recommendedRange.min.toLocaleString()} ~ ${results.recommendedRange.max.toLocaleString()} 元`;
@@ -160,15 +274,25 @@ export default function PropertyInvestmentPage() {
   const resetParams = () => {
     setParams({
       monthlyRent: 450,
-      fundCostRate: 3,
-      auctionFeeRate: 6,
+      propertyFee: 2.5,
+      propertyArea: 50,
+      repairFund: 1000,
+      agencyFeeRate: 8.33,
       taxRate: 0,
       vacancyRate: 5,
+      fundCostRate: 3,
       includeAuction: false,
+      auctionFeeRate: 6,
+      includeLoan: false,
+      downPaymentRatio: 30,
+      loanRate: 4.2,
+      loanYears: 30,
+      includeAppreciation: false,
+      appreciationRate: 3,
     });
   };
 
-  const updateParam = (key: keyof InvestmentParams, value: number | boolean) => {
+  const updateParam = <K extends keyof InvestmentParams>(key: K, value: InvestmentParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -189,334 +313,540 @@ export default function PropertyInvestmentPage() {
     }
   };
 
-  const getLevelBadge = (level: string) => {
-    switch (level) {
-      case "excellent":
-        return <Badge className="bg-green-500">极佳</Badge>;
-      case "good":
-        return <Badge className="bg-emerald-500">良好</Badge>;
-      case "warning":
-        return <Badge className="bg-blue-500">优秀</Badge>;
-      default:
-        return <Badge variant="secondary">一般</Badge>;
-    }
-  };
-
   return (
-    <div className="container mx-auto py-8 px-4 max-w-5xl">
+    <div className="container mx-auto py-8 px-4 max-w-6xl">
       <div className="mb-8">
         <h1 className="text-3xl font-bold flex items-center gap-3">
           <Home className="h-8 w-8 text-primary" />
           房产投资评估工具
         </h1>
         <p className="text-muted-foreground mt-2">
-          根据租金收益和成本参数，计算合理的房产买入价格
+          综合评估房产投资价值，计算合理买入价格和投资回报
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* 左侧：参数输入 */}
-        <div className="space-y-6">
-          {/* 基础收益 */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <DollarSign className="h-5 w-5" />
-                基础收益
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="monthlyRent">月租金收益（元/月）</Label>
-                <Input
-                  id="monthlyRent"
-                  type="number"
-                  value={params.monthlyRent}
-                  onChange={(e) => updateParam("monthlyRent", Number(e.target.value))}
-                  className="text-lg"
-                />
-              </div>
-              {results && (
-                <div className="flex justify-between text-sm text-muted-foreground bg-muted/50 p-3 rounded-lg">
-                  <span>年租金收益</span>
-                  <span className="font-semibold text-foreground">
-                    {results.annualRent.toLocaleString()} 元/年
-                  </span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+        <div className="lg:col-span-1 space-y-4">
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
+            <TabsList className="grid grid-cols-3 w-full">
+              <TabsTrigger value="basic" className="text-xs">基础</TabsTrigger>
+              <TabsTrigger value="loan" className="text-xs">贷款</TabsTrigger>
+              <TabsTrigger value="more" className="text-xs">更多</TabsTrigger>
+            </TabsList>
 
-          {/* 成本参数 */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Percent className="h-5 w-5" />
-                成本参数
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              {/* 资金占用成本 */}
-              <div className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <Label>资金占用成本</Label>
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger>
-                          <Info className="h-4 w-4 text-muted-foreground" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="max-w-xs">
-                            无风险收益率参考，如银行存款、国债利率等
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+            <TabsContent value="basic" className="space-y-4 mt-4">
+              {/* 基础收益 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <DollarSign className="h-4 w-4" />
+                    租金收益
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="monthlyRent" className="text-sm">月租金（元/月）</Label>
+                    <Input
+                      id="monthlyRent"
+                      type="number"
+                      value={params.monthlyRent}
+                      onChange={(e) => updateParam("monthlyRent", Number(e.target.value))}
+                    />
                   </div>
-                  <span className="font-semibold text-primary">
-                    {params.fundCostRate}%
-                  </span>
-                </div>
-                <Slider
-                  value={[params.fundCostRate]}
-                  onValueChange={([v]) => updateParam("fundCostRate", v)}
-                  min={1}
-                  max={10}
-                  step={0.5}
-                />
-              </div>
+                </CardContent>
+              </Card>
 
-              {/* 税费率 */}
-              <div className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <Label>税费率</Label>
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger>
-                          <Info className="h-4 w-4 text-muted-foreground" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="max-w-xs">
-                            房产税、增值税等持有期间可能产生的税费
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+              {/* 持有成本 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Building2 className="h-4 w-4" />
+                    持有成本
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <Label className="text-sm">物业费（元/㎡/月）</Label>
+                      <Input
+                        type="number"
+                        value={params.propertyFee}
+                        onChange={(e) => updateParam("propertyFee", Number(e.target.value))}
+                        step="0.5"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm">面积（㎡）</Label>
+                      <Input
+                        type="number"
+                        value={params.propertyArea}
+                        onChange={(e) => updateParam("propertyArea", Number(e.target.value))}
+                      />
+                    </div>
                   </div>
-                  <span className="font-semibold text-primary">
-                    {params.taxRate}%
-                  </span>
-                </div>
-                <Slider
-                  value={[params.taxRate]}
-                  onValueChange={([v]) => updateParam("taxRate", v)}
-                  min={0}
-                  max={20}
-                  step={1}
-                />
-              </div>
-
-              {/* 空置率 */}
-              <div className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <Label>空置率</Label>
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger>
-                          <Info className="h-4 w-4 text-muted-foreground" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="max-w-xs">
-                            预计房屋空置时间占比，影响实际租金收入
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                  
+                  <div className="space-y-2">
+                    <Label className="text-sm">维修基金（元/年）</Label>
+                    <Input
+                      type="number"
+                      value={params.repairFund}
+                      onChange={(e) => updateParam("repairFund", Number(e.target.value))}
+                    />
                   </div>
-                  <span className="font-semibold text-primary">
-                    {params.vacancyRate}%
-                  </span>
-                </div>
-                <Slider
-                  value={[params.vacancyRate]}
-                  onValueChange={([v]) => updateParam("vacancyRate", v)}
-                  min={0}
-                  max={30}
-                  step={1}
-                />
-              </div>
 
-              <Separator />
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label className="text-sm">空置率</Label>
+                      <span className="text-sm font-medium text-primary">{params.vacancyRate}%</span>
+                    </div>
+                    <Slider
+                      value={[params.vacancyRate]}
+                      onValueChange={([v]) => updateParam("vacancyRate", v)}
+                      min={0}
+                      max={30}
+                      step={1}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label className="text-sm">税费率</Label>
+                      <span className="text-sm font-medium text-primary">{params.taxRate}%</span>
+                    </div>
+                    <Slider
+                      value={[params.taxRate]}
+                      onValueChange={([v]) => updateParam("taxRate", v)}
+                      min={0}
+                      max={20}
+                      step={1}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* 资金成本 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <PiggyBank className="h-4 w-4" />
+                    资金成本
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center gap-2">
+                        <Label className="text-sm">资金占用成本</Label>
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger>
+                              <Info className="h-3 w-3 text-muted-foreground" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p className="max-w-xs text-xs">
+                                无风险收益率参考，如银行存款、国债利率等
+                              </p>
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </div>
+                      <span className="text-sm font-medium text-primary">{params.fundCostRate}%</span>
+                    </div>
+                    <Slider
+                      value={[params.fundCostRate]}
+                      onValueChange={([v]) => updateParam("fundCostRate", v)}
+                      min={1}
+                      max={10}
+                      step={0.5}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="loan" className="space-y-4 mt-4">
+              {/* 贷款计算 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Landmark className="h-4 w-4" />
+                    贷款计算
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm">启用贷款计算</Label>
+                    <Switch
+                      checked={params.includeLoan}
+                      onCheckedChange={(v) => updateParam("includeLoan", v)}
+                    />
+                  </div>
+
+                  {params.includeLoan && (
+                    <div className="space-y-3 pt-2">
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                          <Label className="text-sm">首付比例</Label>
+                          <span className="text-sm font-medium text-primary">{params.downPaymentRatio}%</span>
+                        </div>
+                        <Slider
+                          value={[params.downPaymentRatio]}
+                          onValueChange={([v]) => updateParam("downPaymentRatio", v)}
+                          min={20}
+                          max={70}
+                          step={5}
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                          <Label className="text-sm">贷款利率</Label>
+                          <span className="text-sm font-medium text-primary">{params.loanRate}%</span>
+                        </div>
+                        <Slider
+                          value={[params.loanRate]}
+                          onValueChange={([v]) => updateParam("loanRate", v)}
+                          min={3}
+                          max={7}
+                          step={0.1}
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-sm">贷款年限</Label>
+                        <div className="flex gap-2">
+                          {[20, 25, 30].map((year) => (
+                            <Button
+                              key={year}
+                              variant={params.loanYears === year ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => updateParam("loanYears", year)}
+                              className="flex-1"
+                            >
+                              {year}年
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* 房价涨幅 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4" />
+                    房价涨幅
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm">考虑房价增值</Label>
+                    <Switch
+                      checked={params.includeAppreciation}
+                      onCheckedChange={(v) => updateParam("includeAppreciation", v)}
+                    />
+                  </div>
+
+                  {params.includeAppreciation && (
+                    <div className="space-y-2 pt-2">
+                      <div className="flex justify-between items-center">
+                        <Label className="text-sm">预期年涨幅</Label>
+                        <span className="text-sm font-medium text-primary">{params.appreciationRate}%</span>
+                      </div>
+                      <Slider
+                        value={[params.appreciationRate]}
+                        onValueChange={([v]) => updateParam("appreciationRate", v)}
+                        min={-5}
+                        max={15}
+                        step={1}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        含房价增值的总回报率将显示在结果中
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="more" className="space-y-4 mt-4">
+              {/* 中介费 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Wallet className="h-4 w-4" />
+                    中介费用
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label className="text-sm">出租中介费率</Label>
+                      <span className="text-sm font-medium text-primary">{params.agencyFeeRate}%</span>
+                    </div>
+                    <Slider
+                      value={[params.agencyFeeRate]}
+                      onValueChange={([v]) => updateParam("agencyFeeRate", v)}
+                      min={0}
+                      max={16.67}
+                      step={0.5}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      8.33% ≈ 1个月租金/年
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
 
               {/* 法拍模式 */}
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
-                  <Label>法拍模式</Label>
-                  <p className="text-sm text-muted-foreground">
-                    开启后计入法拍软件使用费
-                  </p>
-                </div>
-                <Switch
-                  checked={params.includeAuction}
-                  onCheckedChange={(v) => updateParam("includeAuction", v)}
-                />
-              </div>
-
-              {params.includeAuction && (
-                <div className="space-y-3 animate-in slide-in-from-top-2">
-                  <div className="flex justify-between items-center">
-                    <Label>法拍软件使用费</Label>
-                    <span className="font-semibold text-primary">
-                      {params.auctionFeeRate}%
-                    </span>
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4" />
+                    法拍模式
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm">启用法拍计算</Label>
+                    <Switch
+                      checked={params.includeAuction}
+                      onCheckedChange={(v) => updateParam("includeAuction", v)}
+                    />
                   </div>
-                  <Slider
-                    value={[params.auctionFeeRate]}
-                    onValueChange={([v]) => updateParam("auctionFeeRate", v)}
-                    min={1}
-                    max={15}
-                    step={0.5}
-                  />
-                </div>
-              )}
-            </CardContent>
-          </Card>
+
+                  {params.includeAuction && (
+                    <div className="space-y-2 pt-2">
+                      <div className="flex justify-between items-center">
+                        <Label className="text-sm">法拍软件使用费</Label>
+                        <span className="text-sm font-medium text-primary">{params.auctionFeeRate}%</span>
+                      </div>
+                      <Slider
+                        value={[params.auctionFeeRate]}
+                        onValueChange={([v]) => updateParam("auctionFeeRate", v)}
+                        min={1}
+                        max={15}
+                        step={0.5}
+                      />
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
 
           {/* 操作按钮 */}
           <div className="flex gap-3">
             <Button variant="outline" onClick={resetParams} className="flex-1">
               <RotateCcw className="h-4 w-4 mr-2" />
-              重置参数
+              重置
             </Button>
             <Button onClick={copyResults} className="flex-1">
               <Copy className="h-4 w-4 mr-2" />
-              复制结果
+              复制
             </Button>
           </div>
         </div>
 
         {/* 右侧：评估结果 */}
-        <div className="space-y-6">
-          {results && (
+        <div className="lg:col-span-2 space-y-4">
+          {costBreakdown && results && (
             <>
-              {/* 关键指标 */}
-              <Card className="bg-gradient-to-br from-primary/5 to-primary/10">
+              {/* 费用汇总面板 */}
+              <Card className="bg-gradient-to-br from-muted/50 to-muted">
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <TrendingUp className="h-5 w-5" />
-                    关键指标
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Calculator className="h-4 w-4" />
+                    费用汇总
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div className="space-y-1">
-                      <p className="text-sm text-muted-foreground">净年收益</p>
-                      <p className="text-2xl font-bold text-primary">
-                        {results.netAnnualIncome.toLocaleString()}
-                        <span className="text-sm font-normal ml-1">元</span>
+                      <p className="text-xs text-muted-foreground">年租金收益</p>
+                      <p className="text-lg font-bold text-green-600">
+                        +{costBreakdown.annualRent.toLocaleString()}
                       </p>
                     </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">物业费</p>
+                      <p className="text-lg font-bold text-red-500">
+                        -{costBreakdown.propertyFeeYear.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">维修基金</p>
+                      <p className="text-lg font-bold text-red-500">
+                        -{params.repairFund.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">其他成本</p>
+                      <p className="text-lg font-bold text-red-500">
+                        -{Math.round(costBreakdown.totalDeductions - costBreakdown.propertyFeeYear - params.repairFund).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                  <Separator className="my-3" />
+                  <div className="flex justify-between items-center">
+                    <span className="font-medium">净年收益</span>
+                    <span className="text-xl font-bold text-primary">
+                      {costBreakdown.netAnnualIncome.toLocaleString()} 元/年
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* 关键指标 */}
+              <div className="grid grid-cols-2 gap-4">
+                <Card className="bg-gradient-to-br from-primary/5 to-primary/10">
+                  <CardContent className="pt-4">
                     <div className="space-y-1">
                       <p className="text-sm text-muted-foreground">资金成本线</p>
                       <p className="text-2xl font-bold">
                         {Math.round(results.fundCostLine).toLocaleString()}
                         <span className="text-sm font-normal ml-1">元</span>
                       </p>
+                      <p className="text-xs text-muted-foreground">
+                        买入价高于此值，回报率低于资金成本
+                      </p>
                     </div>
-                  </div>
-                  <Separator className="my-4" />
-                  <div className="space-y-1">
-                    <p className="text-sm text-muted-foreground">推荐买入区间（5%-8% ROI）</p>
-                    <p className="text-xl font-semibold text-green-600">
-                      {results.recommendedRange.min.toLocaleString()} ~{" "}
-                      {results.recommendedRange.max.toLocaleString()}
-                      <span className="text-sm font-normal ml-1">元</span>
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
+                <Card className="bg-gradient-to-br from-green-500/5 to-green-500/10">
+                  <CardContent className="pt-4">
+                    <div className="space-y-1">
+                      <p className="text-sm text-muted-foreground">推荐买入区间</p>
+                      <p className="text-xl font-bold text-green-600">
+                        {results.recommendedRange.min.toLocaleString()} ~ {results.recommendedRange.max.toLocaleString()}
+                        <span className="text-sm font-normal ml-1">元</span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        5%-8% ROI 对应价格
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* 风险提示 */}
+              {results.riskWarnings.length > 0 && (
+                <Card className="border-yellow-200 bg-yellow-50 dark:bg-yellow-950/20">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2 text-yellow-700 dark:text-yellow-400">
+                      <AlertTriangle className="h-4 w-4" />
+                      风险提示
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ul className="space-y-1">
+                      {results.riskWarnings.map((warning, index) => (
+                        <li key={index} className="text-sm text-yellow-700 dark:text-yellow-300 flex items-start gap-2">
+                          <span className="text-yellow-500">•</span>
+                          {warning}
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
+              )}
 
               {/* ROI表格 */}
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Calculator className="h-5 w-5" />
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4" />
                     合理买入价参考
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3">
-                    {/* 表头 */}
-                    <div className="grid grid-cols-12 gap-2 text-sm font-medium text-muted-foreground pb-2 border-b">
-                      <div className="col-span-2">目标ROI</div>
-                      <div className="col-span-4">合理买入价</div>
-                      {params.includeAuction && (
-                        <div className="col-span-3">法拍价上限</div>
-                      )}
-                      <div className={params.includeAuction ? "col-span-3" : "col-span-6"}>
-                        投资建议
-                      </div>
-                    </div>
-
-                    {/* 表格内容 */}
-                    {results.roiTable.map((row, index) => (
-                      <div
-                        key={row.roi}
-                        className={`grid grid-cols-12 gap-2 items-center py-3 px-2 rounded-lg transition-colors ${
-                          row.roi >= 5 && row.roi <= 8
-                            ? "bg-green-50 dark:bg-green-950/30"
-                            : "hover:bg-muted/50"
-                        }`}
-                      >
-                        <div className="col-span-2">
-                          <Badge
-                            variant={row.roi >= 5 ? "default" : "secondary"}
-                            className="font-mono"
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="text-xs text-muted-foreground border-b">
+                          <th className="text-left pb-2">目标ROI</th>
+                          <th className="text-left pb-2">合理买入价</th>
+                          {params.includeAuction && <th className="text-left pb-2">法拍价</th>}
+                          {params.includeLoan && <th className="text-left pb-2">月供</th>}
+                          {params.includeLoan && <th className="text-left pb-2">现金回报率</th>}
+                          {params.includeAppreciation && params.includeLoan && <th className="text-left pb-2">总回报率</th>}
+                          <th className="text-left pb-2">建议</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {results.roiTable.map((row) => (
+                          <tr
+                            key={row.roi}
+                            className={`border-b last:border-0 ${
+                              row.roi >= 5 && row.roi <= 8 ? "bg-green-50 dark:bg-green-950/30" : ""
+                            }`}
                           >
-                            {row.roi}%
-                          </Badge>
-                        </div>
-                        <div className="col-span-4 font-semibold">
-                          {formatPrice(row.buyPrice)}
-                        </div>
-                        {params.includeAuction && row.auctionPrice && (
-                          <div className="col-span-3 text-sm text-muted-foreground">
-                            {formatPrice(row.auctionPrice)}
-                          </div>
-                        )}
-                        <div
-                          className={
-                            params.includeAuction
-                              ? "col-span-3 text-sm"
-                              : "col-span-6 text-sm"
-                          }
-                        >
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full ${getLevelColor(
-                                row.level
-                              )}`}
-                            />
-                            {row.suggestion}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                            <td className="py-3">
+                              <Badge variant={row.roi >= 5 ? "default" : "secondary"} className="font-mono text-xs">
+                                {row.roi}%
+                              </Badge>
+                            </td>
+                            <td className="py-3 font-semibold">
+                              {formatPrice(row.buyPrice)}
+                            </td>
+                            {params.includeAuction && row.auctionPrice && (
+                              <td className="py-3 text-sm text-muted-foreground">
+                                {formatPrice(row.auctionPrice)}
+                              </td>
+                            )}
+                            {params.includeLoan && (
+                              <>
+                                <td className="py-3 text-sm">
+                                  {row.monthlyPayment ? `${Math.round(row.monthlyPayment).toLocaleString()}元` : "-"}
+                                </td>
+                                <td className="py-3">
+                                  {row.cashOnCashROI !== null && (
+                                    <Badge variant={row.cashOnCashROI > 8 ? "default" : "secondary"} className="text-xs">
+                                      {row.cashOnCashROI.toFixed(1)}%
+                                    </Badge>
+                                  )}
+                                </td>
+                              </>
+                            )}
+                            {params.includeAppreciation && params.includeLoan && (
+                              <td className="py-3">
+                                {row.totalROI !== null && (
+                                  <Badge variant="default" className="text-xs bg-purple-500">
+                                    {row.totalROI.toFixed(1)}%
+                                  </Badge>
+                                )}
+                              </td>
+                            )}
+                            <td className="py-3 text-sm">
+                              <div className="flex items-center gap-2">
+                                <span className={`w-2 h-2 rounded-full ${getLevelColor(row.level)}`} />
+                                {row.suggestion}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </CardContent>
               </Card>
 
-              {/* 说明 */}
+              {/* 计算说明 */}
               <div className="text-sm text-muted-foreground bg-muted/30 p-4 rounded-lg">
                 <p className="font-medium mb-2">💡 计算说明</p>
-                <ul className="space-y-1 list-disc list-inside">
-                  <li>净年收益 = 年租金 × (1 - 税费率 - 空置率)</li>
+                <ul className="space-y-1 list-disc list-inside text-xs">
+                  <li>净年收益 = 年租金 - 物业费 - 维修基金 - 中介费 - 空置损失 - 税费</li>
                   <li>合理买入价 = 净年收益 / 目标ROI</li>
-                  <li>法拍价上限 = 合理买入价 / (1 + 法拍费率)</li>
-                  <li>推荐买入区间为 5%-8% ROI 对应的价格范围</li>
+                  {params.includeLoan && (
+                    <li>现金回报率 = (净年收益 - 年月供) / 首付 × 100%</li>
+                  )}
+                  {params.includeAppreciation && params.includeLoan && (
+                    <li>总回报率 = 现金回报率 + 房价年涨幅（基于买入价计算）</li>
+                  )}
                 </ul>
               </div>
             </>
