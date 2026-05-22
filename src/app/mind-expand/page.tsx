@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -445,14 +445,14 @@ export default function MindExpandPage() {
     if (!rootNode) return null;
 
     // 生成连线
-    const renderLines = (nodeId: string): JSX.Element[] => {
+    const renderLines = (nodeId: string): React.ReactElement[] => {
       const node = nodes.get(nodeId);
       if (!node || node.children.length === 0) return [];
 
       const parentPos = nodePositions.get(nodeId);
       if (!parentPos) return [];
 
-      const lines: JSX.Element[] = [];
+      const lines: React.ReactElement[] = [];
       node.children.forEach((childId) => {
         const childPos = nodePositions.get(childId);
         if (childPos) {
