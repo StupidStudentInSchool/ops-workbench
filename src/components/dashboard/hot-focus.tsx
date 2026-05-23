@@ -379,22 +379,34 @@ export function HotFocus() {
           </DialogHeader>
           
           {/* 可滚动的内容区域 */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden py-6 px-8">
-            <div 
-              className="prose prose-lg dark:prose-invert max-w-5xl mx-auto
-                prose-headings:font-semibold prose-headings:mt-8 prose-headings:mb-4
-                prose-h1:text-3xl prose-h2:text-2xl prose-h3:text-xl
-                prose-p:mb-5 prose-p:leading-relaxed prose-p:text-base
-                prose-a:text-primary prose-a:no-underline hover:prose-a:underline
-                prose-code:bg-muted prose-code:px-2 prose-code:py-1 prose-code:rounded prose-code:text-base
-                prose-pre:bg-muted prose-pre:border prose-pre:rounded-lg prose-pre:overflow-x-auto
-                prose-blockquote:border-l-primary prose-blockquote:bg-muted/50 prose-blockquote:py-3 prose-blockquote:px-6
-                prose-ul:my-5 prose-ol:my-5
-                prose-li:my-2
-                prose-table:border-collapse prose-table:w-full prose-table:overflow-x-auto
-                prose-th:border prose-th:border-border prose-th:bg-muted prose-th:px-4 prose-th:py-3
+          <div className="flex-1 overflow-y-auto overflow-x-hidden py-8 px-8">
+            <article 
+              className="prose prose-neutral dark:prose-invert max-w-4xl mx-auto
+                prose-headings:font-bold prose-headings:mt-10 prose-headings:mb-4 prose-headings:text-foreground
+                prose-h1:text-3xl prose-h1:pb-3 prose-h1:border-b
+                prose-h2:text-2xl prose-h2:mt-8
+                prose-h3:text-xl prose-h3:mt-6
+                prose-h4:text-lg
+                prose-p:mb-6 prose-p:leading-8 prose-p:text-base prose-p:text-muted-foreground
+                prose-a:text-primary prose-a:font-medium prose-a:underline prose-a:underline-offset-2 hover:prose-a:text-primary/80
+                prose-strong:font-semibold prose-strong:text-foreground
+                prose-em:italic
+                prose-code:bg-muted prose-code:px-2 prose-code:py-0.5 prose-code:rounded-md prose-code:text-sm prose-code:font-mono prose-code:before:content-none prose-code:after:content-none
+                prose-pre:bg-muted prose-pre:border prose-pre:border-border prose-pre:rounded-lg prose-pre:overflow-x-auto prose-pre:my-6 prose-pre:p-4
+                prose-blockquote:border-l-4 prose-blockquote:border-primary prose-blockquote:bg-muted/30 prose-blockquote:py-4 prose-blockquote:px-6 prose-blockquote:my-6 prose-blockquote:not-italic prose-blockquote:rounded-r-lg
+                prose-ul:my-6 prose-ul:list-disc prose-ul:pl-6
+                prose-ol:my-6 prose-ol:list-decimal prose-ol:pl-6
+                prose-li:my-2 prose-li:leading-7
+                prose-table:border-collapse prose-table:w-full prose-table:my-6 prose-table:overflow-x-auto prose-table:rounded-lg prose-table:border prose-table:border-border
+                prose-thead:bg-muted
+                prose-th:border prose-th:border-border prose-th:bg-muted prose-th:px-4 prose-th:py-3 prose-th:text-left prose-th:font-semibold
                 prose-td:border prose-td:border-border prose-td:px-4 prose-td:py-3
-                prose-img:rounded-lg prose-img:max-w-full
+                prose-tr:hover:bg-muted/50
+                prose-img:rounded-lg prose-img:max-w-full prose-img:my-6 prose-img:shadow-sm
+                prose-figure:my-6
+                prose-figcaption:text-sm prose-figcaption:text-muted-foreground prose-figcaption:text-center prose-figcaption:mt-2
+                prose-hr:border-border prose-hr:my-8
+                selection:bg-primary/20
               "
               dangerouslySetInnerHTML={{ __html: detailContent }}
             />
