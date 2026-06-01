@@ -142,41 +142,125 @@ export default function PropertyInvestmentPage() {
   const [configName, setConfigName] = useState("");
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
 
-  // 从 localStorage 加载保存的配置
+  // 从 API 加载保存的配置
   useEffect(() => {
-    const saved = localStorage.getItem("property-investment-configs");
-    if (saved) {
+    const loadConfigs = async () => {
       try {
-        setSavedConfigs(JSON.parse(saved));
+        const token = localStorage.getItem("auth_token");
+        if (!token) {
+          // 未登录时从 localStorage 加载（本地模式）
+          const saved = localStorage.getItem("property-investment-configs");
+          if (saved) {
+            setSavedConfigs(JSON.parse(saved));
+          }
+          return;
+        }
+
+        const response = await fetch("/api/property-configs", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          // 转换 API 返回的数据格式
+          const configs = data.configs.map((c: { id: number; name: string; config: InvestmentParams; created_at: string; updated_at: string }) => ({
+            id: c.id.toString(),
+            name: c.name,
+            params: c.config,
+            createdAt: c.created_at,
+            updatedAt: c.updated_at,
+          }));
+          setSavedConfigs(configs);
+        } else {
+          // API 失败时回退到 localStorage
+          const saved = localStorage.getItem("property-investment-configs");
+          if (saved) {
+            setSavedConfigs(JSON.parse(saved));
+          }
+        }
       } catch (e) {
         console.error("Failed to load saved configs:", e);
+        // 出错时回退到 localStorage
+        const saved = localStorage.getItem("property-investment-configs");
+        if (saved) {
+          setSavedConfigs(JSON.parse(saved));
+        }
       }
-    }
+    };
+
+    loadConfigs();
   }, []);
 
-  // 保存配置到 localStorage
-  const saveConfigsToStorage = (configs: SavedConfig[]) => {
-    localStorage.setItem("property-investment-configs", JSON.stringify(configs));
-  };
-
   // 保存当前配置
-  const handleSaveConfig = () => {
+  const handleSaveConfig = async () => {
     if (!configName.trim()) return;
     
     const now = new Date().toISOString();
-    const newConfig: SavedConfig = {
-      id: Date.now().toString(),
-      name: configName.trim(),
-      params: { ...params },
-      createdAt: now,
-      updatedAt: now,
-    };
     
-    const updatedConfigs = [...savedConfigs, newConfig];
-    setSavedConfigs(updatedConfigs);
-    saveConfigsToStorage(updatedConfigs);
-    setConfigName("");
-    setIsSaveDialogOpen(false);
+    try {
+      const token = localStorage.getItem("auth_token");
+      if (!token) {
+        // 未登录时保存到 localStorage（本地模式）
+        const newConfig: SavedConfig = {
+          id: Date.now().toString(),
+          name: configName.trim(),
+          params: { ...params },
+          createdAt: now,
+          updatedAt: now,
+        };
+        const updatedConfigs = [...savedConfigs, newConfig];
+        setSavedConfigs(updatedConfigs);
+        localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
+        setConfigName("");
+        setIsSaveDialogOpen(false);
+        return;
+      }
+
+      const response = await fetch("/api/property-configs", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: configName.trim(),
+          config: params,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const newConfig: SavedConfig = {
+          id: data.id.toString(),
+          name: configName.trim(),
+          params: { ...params },
+          createdAt: now,
+          updatedAt: now,
+        };
+        setSavedConfigs([...savedConfigs, newConfig]);
+        setConfigName("");
+        setIsSaveDialogOpen(false);
+      } else {
+        throw new Error("Failed to save config");
+      }
+    } catch (e) {
+      console.error("Failed to save config:", e);
+      // 出错时回退到 localStorage
+      const newConfig: SavedConfig = {
+        id: Date.now().toString(),
+        name: configName.trim(),
+        params: { ...params },
+        createdAt: now,
+        updatedAt: now,
+      };
+      const updatedConfigs = [...savedConfigs, newConfig];
+      setSavedConfigs(updatedConfigs);
+      localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
+      setConfigName("");
+      setIsSaveDialogOpen(false);
+    }
   };
 
   // 加载配置
@@ -185,21 +269,89 @@ export default function PropertyInvestmentPage() {
   };
 
   // 删除配置
-  const handleDeleteConfig = (id: string) => {
-    const updatedConfigs = savedConfigs.filter(c => c.id !== id);
-    setSavedConfigs(updatedConfigs);
-    saveConfigsToStorage(updatedConfigs);
+  const handleDeleteConfig = async (id: string) => {
+    try {
+      const token = localStorage.getItem("auth_token");
+      if (!token) {
+        // 未登录时从 localStorage 删除（本地模式）
+        const updatedConfigs = savedConfigs.filter(c => c.id !== id);
+        setSavedConfigs(updatedConfigs);
+        localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
+        return;
+      }
+
+      const response = await fetch(`/api/property-configs?id=${id}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (response.ok) {
+        setSavedConfigs(savedConfigs.filter(c => c.id !== id));
+      } else {
+        throw new Error("Failed to delete config");
+      }
+    } catch (e) {
+      console.error("Failed to delete config:", e);
+      // 出错时回退到 localStorage
+      const updatedConfigs = savedConfigs.filter(c => c.id !== id);
+      setSavedConfigs(updatedConfigs);
+      localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
+    }
   };
 
   // 更新配置（覆盖保存）
-  const handleUpdateConfig = (id: string) => {
-    const updatedConfigs = savedConfigs.map(c => 
-      c.id === id 
-        ? { ...c, params: { ...params }, updatedAt: new Date().toISOString() }
-        : c
-    );
-    setSavedConfigs(updatedConfigs);
-    saveConfigsToStorage(updatedConfigs);
+  const handleUpdateConfig = async (id: string) => {
+    const now = new Date().toISOString();
+    
+    try {
+      const token = localStorage.getItem("auth_token");
+      if (!token) {
+        // 未登录时更新 localStorage（本地模式）
+        const updatedConfigs = savedConfigs.map(c => 
+          c.id === id 
+            ? { ...c, params: { ...params }, updatedAt: now }
+            : c
+        );
+        setSavedConfigs(updatedConfigs);
+        localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
+        return;
+      }
+
+      const response = await fetch("/api/property-configs", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id: parseInt(id),
+          config: params,
+        }),
+      });
+
+      if (response.ok) {
+        const updatedConfigs = savedConfigs.map(c => 
+          c.id === id 
+            ? { ...c, params: { ...params }, updatedAt: now }
+            : c
+        );
+        setSavedConfigs(updatedConfigs);
+      } else {
+        throw new Error("Failed to update config");
+      }
+    } catch (e) {
+      console.error("Failed to update config:", e);
+      // 出错时回退到 localStorage
+      const updatedConfigs = savedConfigs.map(c => 
+        c.id === id 
+          ? { ...c, params: { ...params }, updatedAt: now }
+          : c
+      );
+      setSavedConfigs(updatedConfigs);
+      localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
+    }
   };
 
   // 计算等额本息月供
