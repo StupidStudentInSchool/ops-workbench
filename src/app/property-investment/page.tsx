@@ -112,6 +112,7 @@ interface InvestmentParams {
 interface ROIRow {
   roi: number;
   buyPrice: number;
+  purchaseTax: number; // 购买时税费
   auctionPrice: number | null;
   monthlyPayment: number | null;
   cashOnCashROI: number | null; // 现金回报率
@@ -579,6 +580,7 @@ export default function PropertyInvestmentPage() {
       return { 
         roi, 
         buyPrice, 
+        purchaseTax: estimatedPurchaseTax,
         auctionPrice, 
         monthlyPayment,
         cashOnCashROI,
@@ -1418,6 +1420,7 @@ export default function PropertyInvestmentPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2">
+                    <p className="text-xs text-muted-foreground mb-2">基于推荐买入区间：{results.recommendedRange.min.toLocaleString()} ~ {results.recommendedRange.max.toLocaleString()} 元</p>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">契税</span>
                       <span>{taxBreakdown.deedTax.toLocaleString()} 元</span>
@@ -1435,6 +1438,9 @@ export default function PropertyInvestmentPage() {
                       <span>合计</span>
                       <span className="text-red-500">{taxBreakdown.totalPurchaseTax.toLocaleString()} 元</span>
                     </div>
+                    <p className="text-xs text-muted-foreground mt-2">
+                      税费随买入价格变化：价格越高，税费越高
+                    </p>
                   </CardContent>
                 </Card>
 
@@ -1566,6 +1572,7 @@ export default function PropertyInvestmentPage() {
                         <tr className="text-xs text-muted-foreground border-b">
                           <th className="text-left pb-2">目标ROI</th>
                           <th className="text-left pb-2">合理买入价</th>
+                          <th className="text-left pb-2">购买税费</th>
                           {params.includeAuction && <th className="text-left pb-2">法拍价</th>}
                           {params.includeLoan && <th className="text-left pb-2">月供</th>}
                           {params.includeLoan && <th className="text-left pb-2">现金回报率</th>}
@@ -1588,6 +1595,9 @@ export default function PropertyInvestmentPage() {
                             </td>
                             <td className="py-3 font-semibold">
                               {formatPrice(row.buyPrice)}
+                            </td>
+                            <td className="py-3 text-sm text-red-500">
+                              ≈ {Math.round(row.purchaseTax).toLocaleString()} 元
                             </td>
                             {params.includeAuction && row.auctionPrice && (
                               <td className="py-3 text-sm text-muted-foreground">
