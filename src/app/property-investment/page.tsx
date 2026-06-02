@@ -520,7 +520,16 @@ export default function PropertyInvestmentPage() {
     // ROI表格
     const roiLevels = [3, 4, 5, 6, 8, 10];
     const roiTable: ROIRow[] = roiLevels.map((roi) => {
-      const buyPrice = netAnnualIncome / (roi / 100);
+      // 计算购买时税费（使用基准价估算）
+      const estimatedPrice = netAnnualIncome / (roi / 100);
+      const estimatedDeedTaxRate = calculateDeedTaxRate(estimatedPrice);
+      const estimatedDeedTax = estimatedPrice * (estimatedDeedTaxRate / 100);
+      const estimatedVAT = calculateVAT(estimatedPrice, true);
+      const estimatedStampTax = estimatedPrice * 0.0005;
+      const estimatedPurchaseTax = estimatedDeedTax + estimatedVAT + estimatedStampTax;
+      
+      // 合理买入价 = 净年收益 / ROI - 购买时税费
+      const buyPrice = estimatedPrice - estimatedPurchaseTax;
       const auctionPrice = params.includeAuction
         ? buyPrice / (1 + params.auctionFeeRate / 100)
         : null;
@@ -579,10 +588,20 @@ export default function PropertyInvestmentPage() {
       };
     });
     
-    // 推荐买入区间（5%-8% ROI）
+    // 推荐买入区间（5%-8% ROI），考虑购买时税费
+    const calcPriceWithTax = (roiRate: number) => {
+      const estimatedPrice = netAnnualIncome / roiRate;
+      const estimatedDeedTaxRate = calculateDeedTaxRate(estimatedPrice);
+      const estimatedDeedTax = estimatedPrice * (estimatedDeedTaxRate / 100);
+      const estimatedVAT = calculateVAT(estimatedPrice, true);
+      const estimatedStampTax = estimatedPrice * 0.0005;
+      const estimatedPurchaseTax = estimatedDeedTax + estimatedVAT + estimatedStampTax;
+      return Math.round(estimatedPrice - estimatedPurchaseTax);
+    };
+    
     const recommendedRange = {
-      min: Math.round(netAnnualIncome / 0.08),
-      max: Math.round(netAnnualIncome / 0.05),
+      min: calcPriceWithTax(0.08),
+      max: calcPriceWithTax(0.05),
     };
     
     // 计算税费明细（使用推荐区间中间价）
@@ -971,9 +990,9 @@ export default function PropertyInvestmentPage() {
                     <Slider
                       value={[params.taxParams.personalTaxRate]}
                       onValueChange={([v]) => updateTaxParam("personalTaxRate", v)}
-                      min={5}
+                      min={0}
                       max={20}
-                      step={5}
+                      step={1}
                     />
                   </div>
                   <div className="space-y-2">
