@@ -52,7 +52,36 @@ import {
   Bookmark,
   Trash2,
   ChevronDown,
+  FileText,
+  Receipt,
+  CreditCard,
+  Scale,
 } from "lucide-react";
+
+interface TaxParams {
+  // 购买时税费
+  housingFundRatio: number; // 契税比例
+  isFirstHome: boolean; // 是否首套房
+  isSecondHome: boolean; // 是否二套房
+  housingArea: number; // 房屋面积（影响契税税率）
+  
+  // 持有期间税费
+  propertyTaxRate: number; // 房产税税率
+  propertyTaxBase: 'purchase' | 'rental'; // 房产税计税依据（购入价或租金）
+  
+  // 增值税相关
+  propertyAge: number; // 房屋年限（影响增值税）
+  is普通住宅: boolean; // 是否普通住宅
+  
+  // 个人所得税
+  personalTaxRate: number; // 个税税率
+  deductionRatio: number; // 费用扣除比例
+  
+  // 出售时税费
+  expectedSellPrice: number; // 预期出售价格
+  originalPurchasePrice: number; // 原始购入价
+  sellCostRate: number; // 出售相关费用比例（中介费等）
+}
 
 interface InvestmentParams {
   // 基础收益
@@ -62,7 +91,6 @@ interface InvestmentParams {
   propertyArea: number; // 房屋面积（平米）
   repairFund: number; // 维修基金（元/年）
   agencyFeeRate: number; // 中介费率（出租时）
-  taxRate: number;
   vacancyRate: number;
   // 资金成本
   fundCostRate: number;
@@ -77,6 +105,8 @@ interface InvestmentParams {
   // 房价涨幅
   includeAppreciation: boolean;
   appreciationRate: number; // 房价年涨幅
+  // 税务参数
+  taxParams: TaxParams;
 }
 
 interface ROIRow {
@@ -94,10 +124,32 @@ interface CostBreakdown {
   annualRent: number;
   propertyFeeYear: number;
   agencyFeeYear: number;
+  propertyTaxYear: number;
+  personalTaxYear: number;
   totalDeductions: number;
   netAnnualIncome: number;
   annualLoanPayment: number;
   actualCashFlow: number;
+}
+
+interface TaxBreakdown {
+  // 购买时税费
+  deedTax: number; // 契税
+  valueAddedTax: number; // 增值税
+  stampTax: number; // 印花税
+  totalPurchaseTax: number; // 购买时总税费
+  
+  // 持有期间税费（每年）
+  propertyTaxYear: number; // 房产税
+  personalIncomeTaxYear: number; // 个人所得税（租金收入）
+  totalAnnualTax: number; // 年度总税费
+  
+  // 出售时税费
+  sellValueAddedTax: number; // 出售增值税
+  sellPersonalTax: number; // 出售个税
+  sellStampTax: number; // 出售印花税
+  sellFee: number; // 出售费用
+  totalSellTax: number; // 出售时总税费
 }
 
 interface SavedConfig {
@@ -114,8 +166,7 @@ export default function PropertyInvestmentPage() {
     propertyFee: 2.5,
     propertyArea: 50,
     repairFund: 1000,
-    agencyFeeRate: 8.33, // 约1个月租金
-    taxRate: 0,
+    agencyFeeRate: 8.33,
     vacancyRate: 5,
     fundCostRate: 3,
     includeAuction: false,
@@ -126,10 +177,26 @@ export default function PropertyInvestmentPage() {
     loanYears: 30,
     includeAppreciation: false,
     appreciationRate: 3,
+    taxParams: {
+      housingFundRatio: 1.5,
+      isFirstHome: true,
+      isSecondHome: false,
+      housingArea: 50,
+      propertyTaxRate: 1.2,
+      propertyTaxBase: 'purchase',
+      propertyAge: 5,
+      is普通住宅: true,
+      personalTaxRate: 10,
+      deductionRatio: 20,
+      expectedSellPrice: 0,
+      originalPurchasePrice: 0,
+      sellCostRate: 2,
+    },
   });
 
   const [activeTab, setActiveTab] = useState("basic");
   const [costBreakdown, setCostBreakdown] = useState<CostBreakdown | null>(null);
+  const [taxBreakdown, setTaxBreakdown] = useState<TaxBreakdown | null>(null);
   const [results, setResults] = useState<{
     fundCostLine: number;
     roiTable: ROIRow[];
@@ -148,7 +215,6 @@ export default function PropertyInvestmentPage() {
       try {
         const token = localStorage.getItem("auth_token");
         if (!token) {
-          // 未登录时从 localStorage 加载（本地模式）
           const saved = localStorage.getItem("property-investment-configs");
           if (saved) {
             setSavedConfigs(JSON.parse(saved));
@@ -164,7 +230,6 @@ export default function PropertyInvestmentPage() {
 
         if (response.ok) {
           const data = await response.json();
-          // 转换 API 返回的数据格式
           const configs = data.configs.map((c: { id: number; name: string; config: InvestmentParams; created_at: string; updated_at: string }) => ({
             id: c.id.toString(),
             name: c.name,
@@ -174,7 +239,6 @@ export default function PropertyInvestmentPage() {
           }));
           setSavedConfigs(configs);
         } else {
-          // API 失败时回退到 localStorage
           const saved = localStorage.getItem("property-investment-configs");
           if (saved) {
             setSavedConfigs(JSON.parse(saved));
@@ -182,7 +246,6 @@ export default function PropertyInvestmentPage() {
         }
       } catch (e) {
         console.error("Failed to load saved configs:", e);
-        // 出错时回退到 localStorage
         const saved = localStorage.getItem("property-investment-configs");
         if (saved) {
           setSavedConfigs(JSON.parse(saved));
@@ -202,7 +265,6 @@ export default function PropertyInvestmentPage() {
     try {
       const token = localStorage.getItem("auth_token");
       if (!token) {
-        // 未登录时保存到 localStorage（本地模式）
         const newConfig: SavedConfig = {
           id: Date.now().toString(),
           name: configName.trim(),
@@ -247,7 +309,6 @@ export default function PropertyInvestmentPage() {
       }
     } catch (e) {
       console.error("Failed to save config:", e);
-      // 出错时回退到 localStorage
       const newConfig: SavedConfig = {
         id: Date.now().toString(),
         name: configName.trim(),
@@ -273,7 +334,6 @@ export default function PropertyInvestmentPage() {
     try {
       const token = localStorage.getItem("auth_token");
       if (!token) {
-        // 未登录时从 localStorage 删除（本地模式）
         const updatedConfigs = savedConfigs.filter(c => c.id !== id);
         setSavedConfigs(updatedConfigs);
         localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
@@ -294,7 +354,6 @@ export default function PropertyInvestmentPage() {
       }
     } catch (e) {
       console.error("Failed to delete config:", e);
-      // 出错时回退到 localStorage
       const updatedConfigs = savedConfigs.filter(c => c.id !== id);
       setSavedConfigs(updatedConfigs);
       localStorage.setItem("property-investment-configs", JSON.stringify(updatedConfigs));
@@ -308,7 +367,6 @@ export default function PropertyInvestmentPage() {
     try {
       const token = localStorage.getItem("auth_token");
       if (!token) {
-        // 未登录时更新 localStorage（本地模式）
         const updatedConfigs = savedConfigs.map(c => 
           c.id === id 
             ? { ...c, params: { ...params }, updatedAt: now }
@@ -343,7 +401,6 @@ export default function PropertyInvestmentPage() {
       }
     } catch (e) {
       console.error("Failed to update config:", e);
-      // 出错时回退到 localStorage
       const updatedConfigs = savedConfigs.map(c => 
         c.id === id 
           ? { ...c, params: { ...params }, updatedAt: now }
@@ -362,18 +419,82 @@ export default function PropertyInvestmentPage() {
     return principal * monthlyRate * Math.pow(1 + monthlyRate, months) / (Math.pow(1 + monthlyRate, months) - 1);
   };
 
+  // 根据条件计算契税税率
+  const calculateDeedTaxRate = (price: number): number => {
+    const { housingArea, isFirstHome, isSecondHome } = params.taxParams;
+    
+    if (isFirstHome) {
+      if (housingArea < 90) return 1;
+      if (housingArea <= 144) return 1.5;
+      return 3;
+    }
+    if (isSecondHome) {
+      return 3; // 二套房通常统一按3%
+    }
+    return 3; // 默认3%
+  };
+
+  // 根据条件计算增值税
+  const calculateVAT = (price: number, isPurchase: boolean = true): number => {
+    const { propertyAge, is普通住宅 } = params.taxParams;
+    
+    // 购买时：满2年普通住宅免征增值税
+    if (isPurchase) {
+      if (propertyAge >= 2 && is普通住宅) return 0;
+      return price * 0.05; // 增值税率5%
+    }
+    
+    // 出售时
+    if (propertyAge >= 2 && is普通住宅) return 0;
+    return price * 0.05;
+  };
+
+  // 计算个税（租金收入）
+  const calculatePersonalIncomeTax = (annualRent: number): number => {
+    const { personalTaxRate, deductionRatio } = params.taxParams;
+    const taxableIncome = annualRent * (1 - deductionRatio / 100);
+    return taxableIncome * (personalTaxRate / 100);
+  };
+
+  // 计算房产税
+  const calculatePropertyTax = (purchasePrice: number): number => {
+    const { propertyTaxRate, propertyTaxBase } = params.taxParams;
+    
+    if (propertyTaxBase === 'purchase') {
+      return purchasePrice * (propertyTaxRate / 100) * 0.7; // 通常按评估价70%计算
+    } else {
+      const annualRent = params.monthlyRent * 12;
+      return annualRent * 12; // 按租金12%计算（简化）
+    }
+  };
+
+  // 计算出售时个税
+  const calculateSellPersonalTax = (buyPrice: number): number => {
+    const { expectedSellPrice, originalPurchasePrice, sellCostRate } = params.taxParams;
+    const sellPrice = expectedSellPrice || buyPrice * 1.1; // 默认增值10%
+    const originalPrice = originalPurchasePrice || buyPrice;
+    const profit = sellPrice - originalPrice - sellPrice * (sellCostRate / 100);
+    
+    if (profit <= 0) return 0;
+    return profit * 0.2; // 财产转让所得税率20%
+  };
+
   // 计算逻辑
   const calculateInvestment = () => {
     const annualRent = params.monthlyRent * 12;
     
     // 持有成本计算
     const propertyFeeYear = params.propertyFee * params.propertyArea * 12;
-    const agencyFeeYear = params.monthlyRent * (params.agencyFeeRate / 100) * 12; // 每年出租时支付
+    const agencyFeeYear = params.monthlyRent * (params.agencyFeeRate / 100) * 12;
     const vacancyLoss = annualRent * (params.vacancyRate / 100);
-    const taxCost = annualRent * (params.taxRate / 100);
+    
+    // 税费计算（使用基准价计算）
+    const basePrice = annualRent / 0.05; // 使用5% ROI作为基准价
+    const propertyTaxYear = calculatePropertyTax(basePrice);
+    const personalTaxYear = calculatePersonalIncomeTax(annualRent);
     
     // 总扣除额
-    const totalDeductions = propertyFeeYear + params.repairFund + agencyFeeYear + vacancyLoss + taxCost;
+    const totalDeductions = propertyFeeYear + params.repairFund + agencyFeeYear + vacancyLoss + propertyTaxYear + personalTaxYear;
     
     // 净年收益 = 年租金 - 持有成本
     const netAnnualIncome = annualRent - totalDeductions;
@@ -464,14 +585,42 @@ export default function PropertyInvestmentPage() {
       max: Math.round(netAnnualIncome / 0.05),
     };
     
+    // 计算税费明细（使用推荐区间中间价）
+    const midPrice = (recommendedRange.min + recommendedRange.max) / 2;
+    const deedTaxRate = calculateDeedTaxRate(midPrice);
+    const deedTax = midPrice * (deedTaxRate / 100);
+    const purchaseVAT = calculateVAT(midPrice, true);
+    const stampTax = midPrice * 0.0005; // 印花税0.05%
+    const sellVAT = calculateVAT(midPrice, false);
+    const sellPersonalTax = calculateSellPersonalTax(midPrice);
+    const sellStampTax = midPrice * 0.0005;
+    const sellFee = midPrice * (params.taxParams.sellCostRate / 100);
+    
     setCostBreakdown({
       annualRent,
       propertyFeeYear,
       agencyFeeYear,
+      propertyTaxYear,
+      personalTaxYear,
       totalDeductions,
       netAnnualIncome,
       annualLoanPayment: 0,
       actualCashFlow: netAnnualIncome,
+    });
+    
+    setTaxBreakdown({
+      deedTax,
+      valueAddedTax: purchaseVAT,
+      stampTax,
+      totalPurchaseTax: deedTax + purchaseVAT + stampTax,
+      propertyTaxYear,
+      personalIncomeTaxYear: personalTaxYear,
+      totalAnnualTax: propertyTaxYear + personalTaxYear,
+      sellValueAddedTax: sellVAT,
+      sellPersonalTax,
+      sellStampTax,
+      sellFee,
+      totalSellTax: sellVAT + sellPersonalTax + sellStampTax + sellFee,
     });
     
     setResults({
@@ -489,7 +638,7 @@ export default function PropertyInvestmentPage() {
 
   // 复制结果
   const copyResults = () => {
-    if (!results || !costBreakdown) return;
+    if (!results || !costBreakdown || !taxBreakdown) return;
     
     let text = `🏠 房产投资评估报告\n\n`;
     text += `📊 基础收益\n`;
@@ -502,8 +651,15 @@ export default function PropertyInvestmentPage() {
     text += `• 维修基金: ${params.repairFund.toLocaleString()} 元/年\n`;
     text += `• 中介费: ${costBreakdown.agencyFeeYear.toLocaleString()} 元/年\n`;
     text += `• 空置损失: ${(costBreakdown.annualRent * params.vacancyRate / 100).toLocaleString()} 元/年\n`;
-    text += `• 税费: ${(costBreakdown.annualRent * params.taxRate / 100).toLocaleString()} 元/年\n`;
+    text += `• 房产税: ${costBreakdown.propertyTaxYear.toLocaleString()} 元/年\n`;
+    text += `• 个税: ${costBreakdown.personalTaxYear.toLocaleString()} 元/年\n`;
     text += `• 成本合计: ${costBreakdown.totalDeductions.toLocaleString()} 元/年\n\n`;
+    
+    text += `📋 税费明细\n`;
+    text += `• 购买时契税: ${taxBreakdown.deedTax.toLocaleString()} 元\n`;
+    text += `• 购买时增值税: ${taxBreakdown.valueAddedTax.toLocaleString()} 元\n`;
+    text += `• 购买时印花税: ${taxBreakdown.stampTax.toLocaleString()} 元\n`;
+    text += `• 购买总税费: ${taxBreakdown.totalPurchaseTax.toLocaleString()} 元\n\n`;
     
     text += `📈 合理买入价参考\n`;
     results.roiTable.forEach((row) => {
@@ -524,7 +680,6 @@ export default function PropertyInvestmentPage() {
       propertyArea: 50,
       repairFund: 1000,
       agencyFeeRate: 8.33,
-      taxRate: 0,
       vacancyRate: 5,
       fundCostRate: 3,
       includeAuction: false,
@@ -535,11 +690,33 @@ export default function PropertyInvestmentPage() {
       loanYears: 30,
       includeAppreciation: false,
       appreciationRate: 3,
+      taxParams: {
+        housingFundRatio: 1.5,
+        isFirstHome: true,
+        isSecondHome: false,
+        housingArea: 50,
+        propertyTaxRate: 1.2,
+        propertyTaxBase: 'purchase',
+        propertyAge: 5,
+        is普通住宅: true,
+        personalTaxRate: 10,
+        deductionRatio: 20,
+        expectedSellPrice: 0,
+        originalPurchasePrice: 0,
+        sellCostRate: 2,
+      },
     });
   };
 
   const updateParam = <K extends keyof InvestmentParams>(key: K, value: InvestmentParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const updateTaxParam = <K extends keyof TaxParams>(key: K, value: TaxParams[K]) => {
+    setParams((prev) => ({
+      ...prev,
+      taxParams: { ...prev.taxParams, [key]: value },
+    }));
   };
 
   const formatPrice = (price: number) => {
@@ -560,23 +737,24 @@ export default function PropertyInvestmentPage() {
   };
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-6xl">
+    <div className="container mx-auto py-8 px-4 max-w-7xl">
       <div className="mb-8">
         <h1 className="text-3xl font-bold flex items-center gap-3">
           <Home className="h-8 w-8 text-primary" />
           房产投资评估工具
         </h1>
         <p className="text-muted-foreground mt-2">
-          综合评估房产投资价值，计算合理买入价格和投资回报
+          综合评估房产投资价值，包含完整税费计算（契税、增值税、个税、房产税）
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
         {/* 左侧：参数输入 */}
-        <div className="lg:col-span-1 space-y-4">
+        <div className="xl:col-span-1 space-y-4">
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid grid-cols-3 w-full">
+            <TabsList className="grid grid-cols-4 w-full">
               <TabsTrigger value="basic" className="text-xs">基础</TabsTrigger>
+              <TabsTrigger value="tax" className="text-xs">税费</TabsTrigger>
               <TabsTrigger value="loan" className="text-xs">贷款</TabsTrigger>
               <TabsTrigger value="more" className="text-xs">更多</TabsTrigger>
             </TabsList>
@@ -654,20 +832,6 @@ export default function PropertyInvestmentPage() {
                       step={1}
                     />
                   </div>
-
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-sm">税费率</Label>
-                      <span className="text-sm font-medium text-primary">{params.taxRate}%</span>
-                    </div>
-                    <Slider
-                      value={[params.taxRate]}
-                      onValueChange={([v]) => updateParam("taxRate", v)}
-                      min={0}
-                      max={20}
-                      step={1}
-                    />
-                  </div>
                 </CardContent>
               </Card>
 
@@ -706,6 +870,175 @@ export default function PropertyInvestmentPage() {
                       max={10}
                       step={0.5}
                     />
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* 税费设置 */}
+            <TabsContent value="tax" className="space-y-4 mt-4">
+              {/* 契税设置 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Receipt className="h-4 w-4" />
+                    契税设置
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm">首套房</Label>
+                    <Switch
+                      checked={params.taxParams.isFirstHome}
+                      onCheckedChange={(v) => {
+                        updateTaxParam("isFirstHome", v);
+                        updateTaxParam("isSecondHome", !v);
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm">二套房</Label>
+                    <Switch
+                      checked={params.taxParams.isSecondHome}
+                      onCheckedChange={(v) => {
+                        updateTaxParam("isSecondHome", v);
+                        updateTaxParam("isFirstHome", !v);
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-sm">房屋面积（㎡）</Label>
+                    <Input
+                      type="number"
+                      value={params.taxParams.housingArea}
+                      onChange={(e) => updateTaxParam("housingArea", Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="text-xs text-muted-foreground p-2 bg-muted/50 rounded">
+                    <p><strong>契税税率规则：</strong></p>
+                    <p>• 首套房：&lt;90㎡ 1%，90-144㎡ 1.5%，&gt;144㎡ 3%</p>
+                    <p>• 二套房：统一 3%</p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* 增值税设置 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <CreditCard className="h-4 w-4" />
+                    增值税设置
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="space-y-2">
+                    <Label className="text-sm">房屋年限（年）</Label>
+                    <Input
+                      type="number"
+                      value={params.taxParams.propertyAge}
+                      onChange={(e) => updateTaxParam("propertyAge", Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-sm">普通住宅</Label>
+                    <Switch
+                      checked={params.taxParams.is普通住宅}
+                      onCheckedChange={(v) => updateTaxParam("is普通住宅", v)}
+                    />
+                  </div>
+                  <div className="text-xs text-muted-foreground p-2 bg-muted/50 rounded">
+                    <p><strong>增值税规则：</strong></p>
+                    <p>• 满2年普通住宅：免征增值税</p>
+                    <p>• 不满2年或非普通住宅：按5%征收</p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* 个税设置 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <FileText className="h-4 w-4" />
+                    个税设置
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label className="text-sm">个税税率</Label>
+                      <span className="text-sm font-medium text-primary">{params.taxParams.personalTaxRate}%</span>
+                    </div>
+                    <Slider
+                      value={[params.taxParams.personalTaxRate]}
+                      onValueChange={([v]) => updateTaxParam("personalTaxRate", v)}
+                      min={5}
+                      max={20}
+                      step={5}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label className="text-sm">费用扣除比例</Label>
+                      <span className="text-sm font-medium text-primary">{params.taxParams.deductionRatio}%</span>
+                    </div>
+                    <Slider
+                      value={[params.taxParams.deductionRatio]}
+                      onValueChange={([v]) => updateTaxParam("deductionRatio", v)}
+                      min={0}
+                      max={40}
+                      step={5}
+                    />
+                  </div>
+                  <div className="text-xs text-muted-foreground p-2 bg-muted/50 rounded">
+                    <p><strong>个税计算：</strong></p>
+                    <p>应纳税所得额 = 租金收入 × (1 - 扣除比例)</p>
+                    <p>应缴税额 = 应纳税所得额 × 税率</p>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* 房产税设置 */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Scale className="h-4 w-4" />
+                    房产税设置
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label className="text-sm">税率</Label>
+                      <span className="text-sm font-medium text-primary">{params.taxParams.propertyTaxRate}%</span>
+                    </div>
+                    <Slider
+                      value={[params.taxParams.propertyTaxRate]}
+                      onValueChange={([v]) => updateTaxParam("propertyTaxRate", v)}
+                      min={0.4}
+                      max={2}
+                      step={0.1}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-sm">计税依据</Label>
+                    <div className="flex gap-2">
+                      <Button
+                        variant={params.taxParams.propertyTaxBase === 'purchase' ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => updateTaxParam("propertyTaxBase", 'purchase')}
+                        className="flex-1"
+                      >
+                        购入价
+                      </Button>
+                      <Button
+                        variant={params.taxParams.propertyTaxBase === 'rental' ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => updateTaxParam("propertyTaxBase", 'rental')}
+                        className="flex-1"
+                      >
+                        租金
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -995,8 +1328,8 @@ export default function PropertyInvestmentPage() {
         </div>
 
         {/* 右侧：评估结果 */}
-        <div className="lg:col-span-2 space-y-4">
-          {costBreakdown && results && (
+        <div className="xl:col-span-3 space-y-4">
+          {costBreakdown && results && taxBreakdown && (
             <>
               {/* 费用汇总面板 */}
               <Card className="bg-gradient-to-br from-muted/50 to-muted">
@@ -1007,7 +1340,7 @@ export default function PropertyInvestmentPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
                     <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">年租金收益</p>
                       <p className="text-lg font-bold text-green-600">
@@ -1027,9 +1360,21 @@ export default function PropertyInvestmentPage() {
                       </p>
                     </div>
                     <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">房产税</p>
+                      <p className="text-lg font-bold text-red-500">
+                        -{costBreakdown.propertyTaxYear.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">个税</p>
+                      <p className="text-lg font-bold text-red-500">
+                        -{costBreakdown.personalTaxYear.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">其他成本</p>
                       <p className="text-lg font-bold text-red-500">
-                        -{Math.round(costBreakdown.totalDeductions - costBreakdown.propertyFeeYear - params.repairFund).toLocaleString()}
+                        -{Math.round(costBreakdown.totalDeductions - costBreakdown.propertyFeeYear - params.repairFund - costBreakdown.propertyTaxYear - costBreakdown.personalTaxYear).toLocaleString()}
                       </p>
                     </div>
                   </div>
@@ -1042,6 +1387,96 @@ export default function PropertyInvestmentPage() {
                   </div>
                 </CardContent>
               </Card>
+
+              {/* 税费明细卡片 */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* 购买时税费 */}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <CreditCard className="h-4 w-4" />
+                      购买时税费
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">契税</span>
+                      <span>{taxBreakdown.deedTax.toLocaleString()} 元</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">增值税</span>
+                      <span>{taxBreakdown.valueAddedTax.toLocaleString()} 元</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">印花税</span>
+                      <span>{taxBreakdown.stampTax.toLocaleString()} 元</span>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-between font-medium">
+                      <span>合计</span>
+                      <span className="text-red-500">{taxBreakdown.totalPurchaseTax.toLocaleString()} 元</span>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 持有期间税费 */}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <FileText className="h-4 w-4" />
+                      持有期间税费（年）
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">房产税</span>
+                      <span>{taxBreakdown.propertyTaxYear.toLocaleString()} 元</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">个税（租金）</span>
+                      <span>{taxBreakdown.personalIncomeTaxYear.toLocaleString()} 元</span>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-between font-medium">
+                      <span>年税费合计</span>
+                      <span className="text-orange-500">{taxBreakdown.totalAnnualTax.toLocaleString()} 元</span>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 出售时税费 */}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Receipt className="h-4 w-4" />
+                      出售时税费（估算）
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">增值税</span>
+                      <span>{taxBreakdown.sellValueAddedTax.toLocaleString()} 元</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">个税（增值）</span>
+                      <span>{taxBreakdown.sellPersonalTax.toLocaleString()} 元</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">印花税</span>
+                      <span>{taxBreakdown.sellStampTax.toLocaleString()} 元</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">中介费</span>
+                      <span>{taxBreakdown.sellFee.toLocaleString()} 元</span>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-between font-medium">
+                      <span>合计</span>
+                      <span className="text-purple-500">{taxBreakdown.totalSellTax.toLocaleString()} 元</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
 
               {/* 关键指标 */}
               <div className="grid grid-cols-2 gap-4">
@@ -1181,7 +1616,7 @@ export default function PropertyInvestmentPage() {
               <div className="text-sm text-muted-foreground bg-muted/30 p-4 rounded-lg">
                 <p className="font-medium mb-2">💡 计算说明</p>
                 <ul className="space-y-1 list-disc list-inside text-xs">
-                  <li>净年收益 = 年租金 - 物业费 - 维修基金 - 中介费 - 空置损失 - 税费</li>
+                  <li>净年收益 = 年租金 - 物业费 - 维修基金 - 中介费 - 空置损失 - 房产税 - 个税</li>
                   <li>合理买入价 = 净年收益 / 目标ROI</li>
                   {params.includeLoan && (
                     <li>现金回报率 = (净年收益 - 年月供) / 首付 × 100%</li>
@@ -1189,6 +1624,9 @@ export default function PropertyInvestmentPage() {
                   {params.includeAppreciation && params.includeLoan && (
                     <li>总回报率 = 现金回报率 + 房价年涨幅（基于买入价计算）</li>
                   )}
+                  <li><strong>契税规则：</strong>首套房&lt;90㎡1%、90-144㎡1.5%、&gt;144㎡3%；二套房统一3%</li>
+                  <li><strong>增值税规则：</strong>满2年普通住宅免征，否则按5%征收</li>
+                  <li><strong>个税规则：</strong>租金收入按(1-扣除比例)后计算，财产转让按20%计算</li>
                 </ul>
               </div>
             </>
